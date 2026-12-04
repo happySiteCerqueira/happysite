@@ -21,6 +21,7 @@ function composicaoDescontos(dp) {
     { rotulo: 'Holerite mensal (Vale + INSS + Taxa + Pagto)', curto: 'Holerite mensal', valor: n(dp.vale) + n(dp.fgts) + n(dp.taxa) + n(dp.pagto) },
     { rotulo: 'Férias', curto: 'Férias', valor: n(dp.ferias) },
     { rotulo: '13º Salário', curto: '13º Salário', valor: n(dp.decimo_terceiro) },
+    { rotulo: 'Consignado', curto: 'Consignado', valor: n(dp.consignado) },
     { rotulo: 'Vales / antecipados (Vale Extra + Vale Ex RH + Adiantamento)', curto: 'Vales / antecipados', valor: n(dp.vale_extra) + n(dp.vale_ex_rh) + n(dp.adiantamento) },
     { rotulo: 'Mês anterior (saldo negativo da Medição passada)', curto: 'Mês anterior', valor: n(dp.mes_anterior) }
   ];

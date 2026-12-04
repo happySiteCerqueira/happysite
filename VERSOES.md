@@ -50,6 +50,12 @@ git checkout v2.111
 
 ## Versões
 
+### 2.149 — Férias, 13º e consignado no holerite
+
+- Pagamentos → Holerite apresenta e permite ajustar férias, 13º salário e consignado por pessoa e mês.
+- A importação soma as parcelas da rubrica 7305; os valores alimentam a medição e a base de custos.
+- Os lançamentos existentes de Vale Ex RH são preservados e devem ser conferidos para evitar duplicidade.
+
 ### 2.148 — Ícone próprio para Família
 
 - O módulo Família tem ícone e identificação próprios para seu atalho, sem alterar os da Cerqueira.

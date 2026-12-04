@@ -1315,6 +1315,11 @@ async function migrate() {
   await pool.query('CREATE INDEX IF NOT EXISTS idx_holerite_compl_mes ON holerite_complementar (mes_ciclo)');
   await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS ux_gastos_impostos_ativo ON gastos_impostos (mes_referencia, tipo) WHERE excluido = 0');
 
+  await pool.query('ALTER TABLE pagamentos_antecipados ADD COLUMN IF NOT EXISTS consignado DOUBLE PRECISION NOT NULL DEFAULT 0');
+  await pool.query('ALTER TABLE pagamentos_antecipados ADD COLUMN IF NOT EXISTS consignado_manual DOUBLE PRECISION');
+  await pool.query('ALTER TABLE holerite_complementar ADD COLUMN IF NOT EXISTS consignado DOUBLE PRECISION NOT NULL DEFAULT 0');
+  await pool.query('ALTER TABLE holerite_complementar ADD COLUMN IF NOT EXISTS total_manual DOUBLE PRECISION');
+
   // Origem do lançamento em financeiro_gastos: 'MANUAL' (digitado) ou 'PDF_CAFE' (futuro parser
   // do Café). lote_id fica SEM chave estrangeira de propósito: o backup restaura tabelas em
   // ordem fixa e um lançamento nunca pode falhar na restauração por causa do lote.

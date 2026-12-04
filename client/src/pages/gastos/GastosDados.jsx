@@ -104,7 +104,7 @@ export default function GastosDados({ mesGlobal, renderLancamentos }) {
 
       {holeriteAberto && podeImportarHolerite && (
         <div style={{ marginBottom: 16 }}>
-          <Conciliacao modoFixo="importar" mesExterno={mesHolerite} tipoHolerite={tipoHolerite}
+          <Conciliacao key={`${mesHolerite}-${tipoHolerite}`} modoFixo="importar" mesExterno={mesHolerite} tipoHolerite={tipoHolerite}
             onImportado={() => setMensagem(`✔ Holerite de ${TIPOS_HOLERITE.find(t => t.chave === tipoHolerite).rotulo} (${rotuloMes(mesHolerite)}) importado.`)} />
         </div>
       )}

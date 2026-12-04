@@ -91,12 +91,12 @@ Consolida **tudo o que cada pessoa tem a receber no mês**:
 
 ```
 valor_bruto   = produção marcada nas obras + diárias
-valor_vale    = holerite mensal + férias + 13º salário + vales/antecipados + mês anterior
+valor_vale    = holerite mensal + férias + 13º salário + consignado + vales/antecipados + mês anterior
 valor_liquido = valor_bruto − valor_vale
 ```
 
 Na coluna **Pagto. Antecipado** o total descontado vem **discriminado em sub-linhas** (e no tooltip ao passar o
-mouse): **Holerite mensal** (Vale + INSS + Taxa + Pagto), **Férias**, **13º Salário**, **Vales / antecipados**
+mouse): **Holerite mensal** (Vale + INSS + Taxa + Pagto), **Férias**, **13º Salário**, **Consignado**, **Vales / antecipados**
 (Vale Extra + Vale Ex RH + Adiantamento) e **Mês anterior** (saldo negativo do mês passado). Só aparecem as
 parcelas diferentes de zero; a soma delas é exatamente o valor descontado no líquido.
 
@@ -118,15 +118,15 @@ daquele mês (produção, diárias, antecipados).
 | Sub-aba | Função |
 |---|---|
 | **📥 Receita** | O que a obra faturou. Campo **"com nota"** desconta 11% automaticamente. A **Data Pagamento** é o limite do cliente: vencida e não paga, a linha fica em vermelho com "ATRASADO · N dias" (some ao marcar Pago) |
-| **📄 Holerite** | Mostra e permite ajustar **Vale, INSS, Taxa e Pagto** por pessoa/mês. O PDF da contabilidade é importado em **Pagamentos → Cadastrar** |
+| **📄 Holerite** | Mostra e permite ajustar **Vale, INSS, Taxa, Pagto, 13º Salário, Férias e Consignado** por pessoa/mês. O PDF da contabilidade é importado em **Pagamentos → Cadastrar** |
 | **🧾 Pagtos. Antecipados** | Só lançamentos internos, em abas separadas: **PF** (Vale Extra, Vale Ex RH e **Mês anterior**) e **PJ** (Adiantamento e **Mês anterior**). O **Mês anterior** é o saldo negativo da Medição do mês passado (ex.: −2.711,53 em outubro → 2.711,53 de desconto em novembro), preenchido sozinho a partir de **novembro/2026**. Se continuar negativo, segue para o mês seguinte. **Só o ADM Master edita** (↺ volta ao automático; valor 0 perdoa o saldo) e desconta na Medição junto com os demais antecipados |
 | **💸 Pagamentos** (antes "Gastos"; permissão `financeiro.gastos`) | Custos por colaborador rateados por obra (VA, VT, Extras, EPI, Holerite) + Café direto da obra. Ver abaixo |
 | **🏗️ Centro de Custo** | O que entrou × o que saiu de cada obra: saldo e margem (antiga "Saúde financeira") |
 | **📈 Relatórios** | Mudou para a tela de **Medição** (aba Relatórios) |
 | **📊 Resumo** | Indicadores e gráficos executivos de entradas, saídas, saldo e receita por serviço |
 
-> Holerite e Pagamentos Antecipados são **a mesma planilha** (`pagamentos_antecipados`) vista por
-> duas abas. Nada mudou no banco — só os nomes na tela ficaram certos.
+> Salário e antecipados ficam em `pagamentos_antecipados`; férias e 13º ficam em
+> `holerite_complementar`. As abas mostram os valores reunidos por pessoa e mês.
 
 #### Resumo Executivo — Financeiro → Resumo
 
@@ -157,6 +157,10 @@ Três sub-abas, sempre sobre o mês de apuração do topo (a primeira é **Cadas
     `obra_enderecos_alias`. Pendências podem ser resolvidas depois sem reenviar o PDF.
   - **Holerite** — card com três botões: **Salário (Padrão) | Férias | 13º Salário**. Férias e 13º são
     gravados à parte (`holerite_complementar`) e **nunca sobrescrevem** o salário do mês.
+    A rubrica **7305 Crédito do trabalhador** é somada como **Consignado**. Confirme a prévia:
+    reimportar substitui os ajustes manuais do consignado e do total de férias ou 13º importado.
+    Confira lançamentos antigos de consignado no **Vale Ex RH** para evitar desconto em duplicidade;
+    eles não são removidos automaticamente.
   - **Impostos do mês (DCTF e DAS)** — valor total do mês, lançado à mão (ADM/Financeiro). **DCTF** é
     rateado pelos dias de alocação de todos os colaboradores CLT (`tipo = CPF`, Produção ou Holerite)
     em cada obra; **DAS** pela receita **com nota** (valor bruto) dos últimos 12 meses até o mês
@@ -175,7 +179,7 @@ Três sub-abas, sempre sobre o mês de apuração do topo (a primeira é **Cadas
 
 ```
 P = produção marcada nas obras + diárias        (já está nas obras certas, pela marcação)
-H = holerite recebido no mês = salário + férias + 13º   (cada um = Vale + INSS + Taxa + Pagto)
+H = salário + férias + 13º + consignado (salário/férias/13º = Vale + INSS + Taxa + Pagto)
 Custo de holerite rateado = máx(H − P, 0)       (os três somados, nunca avaliados separadamente)
 ```
 
@@ -246,7 +250,7 @@ Margem = Saldo ÷ Entrou × 100
 ```
 
 **Excedente de folha** merece explicação. Por pessoa e por mês, com `P` = produção + diárias e
-`H` = salário + férias + 13º (cada um = Vale + INSS + Taxa + Pagto):
+`H` = salário + férias + 13º + consignado (salário/férias/13º = Vale + INSS + Taxa + Pagto):
 
 - Se **H ≤ P** → não soma nada (o holerite é adiantamento do que produziu; somar contaria o
   mesmo dinheiro duas vezes)
@@ -411,7 +415,7 @@ PostgreSQL 16. Nomes de tabelas e colunas **em português**.
 | `colaborador_precos` | `(colaborador_id, obra_servico_id)` | Preço diferenciado por pessoa |
 | `diarias` | `(colaborador_id, mes_ciclo)` | Quantidade e total |
 | `diaria_obras` | `(colaborador_id, mes_ciclo, obra_id)` | Rateio das diárias por obra |
-| `pagamentos_antecipados` | `(colaborador_id, mes_ciclo)` | Aba **Holerite**: vale, **fgts (=INSS)**, taxa, pagto. Aba **Pagtos. Antecipados**: vale_extra, vale_ex_rh, adiantamento e `mes_anterior_manual` (ajuste do ADM Master; NULL = automático, calculado em `utils/mesAnterior.js`) |
+| `pagamentos_antecipados` | `(colaborador_id, mes_ciclo)` | Aba **Holerite**: vale, **fgts (=INSS)**, taxa, pagto e consignado do salário; `consignado_manual` ajusta o total dos holerites. Aba **Pagtos. Antecipados**: vale_extra, vale_ex_rh, adiantamento e `mes_anterior_manual` (ajuste do ADM Master; NULL = automático, calculado em `utils/mesAnterior.js`) |
 | `medicoes` | `(colaborador_id, mes_ciclo, obra_id)` | Bruto, descontos, líquido, `status`, comprovante |
 | `financeiro_receitas` | — | Receita. `obra_nome` (texto), `valor_bruto`, `valor_liquido`, `com_nota` |
 | `financeiro_gastos` | — | Gastos diretos da obra (Café...). `mes_ciclo`, `obra_id` (opcional), `tipo`, `valor`, `origem`, `lote_id` |
@@ -420,7 +424,7 @@ PostgreSQL 16. Nomes de tabelas e colunas **em português**.
 | `ponto_eventos` | — | Batidas do ponto eletrônico (base do rateio) |
 | `gastos_rateio_mensal` | `(colaborador_id, mes_referencia, obra_id, origem)` | % por obra; `origem` = `PONTO` ou `MANUAL` |
 | `gastos_extras` | — | Extras manuais por colaborador/mês (exclusão lógica) |
-| `holerite_complementar` | `(colaborador_id, mes_ciclo, tipo)` | Holerite de `FERIAS` e `DECIMO_TERCEIRO` (vale, fgts = INSS, taxa, pagto); à parte do salário |
+| `holerite_complementar` | `(colaborador_id, mes_ciclo, tipo)` | Holerite de `FERIAS` e `DECIMO_TERCEIRO` (vale, fgts = INSS, taxa, pagto, consignado e ajuste opcional do total); à parte do salário |
 | `gastos_impostos` | `(mes_referencia, tipo)` quando não excluído | DCTF/DAS do mês (valor total; o rateio é calculado) |
 | `config_custos_admissao` | linha única (`id = 1`) | Valor do ASO, valor do treinamento e `data_inicio_vigencia` (corte das admissões que geram custo; padrão 2026-10-01) |
 | `custos_aso_periodico` | `aso_registro_id` único quando `excluido = 0` | Custo de cada renovação de ASO (valor, competência = mês do exame, `obra_id` da obra atual). Sem FK para `aso_historico`: o estorno marca `excluido = 1` |

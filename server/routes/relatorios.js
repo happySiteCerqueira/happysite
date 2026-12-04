@@ -282,7 +282,7 @@ async function mesesDoPeriodo(mesInicio, mesFim) {
   if (mesFim) { filtro += ' AND m <= ?'; params.push(mesFim); }
   const linhas = await db.all(
     `SELECT DISTINCT m FROM (
-       SELECT mes_ciclo AS m FROM pagamentos_antecipados WHERE (vale + fgts + taxa + pagto) <> 0
+       SELECT mes_ciclo AS m FROM pagamentos_antecipados WHERE (vale + fgts + taxa + pagto + COALESCE(consignado_manual, consignado)) <> 0
        UNION SELECT mes_ciclo FROM holerite_complementar
        UNION SELECT mes_ciclo FROM custos_aso_periodico WHERE excluido = 0
        UNION SELECT mes_referencia FROM gastos_impostos WHERE excluido = 0
@@ -867,6 +867,7 @@ async function buscarLinhasDetalhadas(params) {
           const partes = [`salário ${fmtMoeda(c.holerite_salario)}`];
           if (c.holerite_ferias > 0) partes.push(`férias ${fmtMoeda(c.holerite_ferias)}`);
           if (c.holerite_13 > 0) partes.push(`13º ${fmtMoeda(c.holerite_13)}`);
+          if (c.holerite_consignado > 0) partes.push(`consignado ${fmtMoeda(c.holerite_consignado)}`);
           add({
             ...base, categoria: 'FOLHA', categoria_rotulo: rotuloCategoria.FOLHA, item: 'Excedente de folha',
             descricao: `Recebeu ${fmtMoeda(c.holerite_recebido)} (${partes.join(' + ')}) − produziu ${fmtMoeda(c.producao_diarias)} = excedente ${fmtMoeda(c.holerite_custo)}`,

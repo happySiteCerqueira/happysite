@@ -12,6 +12,7 @@
 // A regra só vale a partir de MES_INICIO: meses anteriores já foram fechados sem ela e não podem
 // mudar de valor.
 const db = require('../db/database');
+const { totalComplementar, totalConsignado } = require('./holeriteValores');
 
 const MES_INICIO = '2026-11';
 
@@ -44,19 +45,17 @@ async function liquidosDoMes(mes, memo) {
        GROUP BY cel.colaborador_id`, mes),
     db.all('SELECT colaborador_id, total AS valor FROM diarias WHERE mes_ciclo = ?', mes),
     db.all(
-      `SELECT colaborador_id,
-              (vale + fgts + taxa + pagto + vale_extra + adiantamento + COALESCE(vale_ex_rh, 0)) AS valor
-       FROM pagamentos_antecipados WHERE mes_ciclo = ?`, mes),
-    db.all(
-      `SELECT colaborador_id, SUM(vale + fgts + taxa + pagto) AS valor
-       FROM holerite_complementar WHERE mes_ciclo = ? GROUP BY colaborador_id`, mes),
+      `SELECT * FROM pagamentos_antecipados WHERE mes_ciclo = ?`, mes),
+    db.all('SELECT * FROM holerite_complementar WHERE mes_ciclo = ?', mes),
     db.all('SELECT id, participa_producao FROM colaboradores')
   ]);
 
   const producao = somaPor(celulas);
   const diaria = somaPor(diarias);
-  const antec = somaPor(antecipados);
-  const compl = somaPor(complementares);
+  const pagamentos = new Map(antecipados.map(l => [l.colaborador_id, l]));
+  const antec = somaPor(antecipados.map(l => ({ colaborador_id: l.colaborador_id,
+    valor: l.vale + l.fgts + l.taxa + l.pagto + l.vale_extra + l.adiantamento + (l.vale_ex_rh || 0) })));
+  const compl = somaPor(complementares.map(l => ({ colaborador_id: l.colaborador_id, valor: totalComplementar(l) })));
   const participa = new Map(colabs.map(c => [c.id, !!c.participa_producao]));
 
   const ids = new Set([...producao.keys(), ...diaria.keys(), ...antec.keys(), ...compl.keys(), ...carga.keys()]);
@@ -64,11 +63,12 @@ async function liquidosDoMes(mes, memo) {
   for (const id of ids) {
     const temProducao = producao.has(id);
     const carry = (carga.get(id) || {}).efetivo || 0;
+    const consignado = totalConsignado(pagamentos.get(id), complementares.filter(c => c.colaborador_id === id));
     const entra = temProducao || carry > 0
-      || (participa.get(id) && ((diaria.get(id) || 0) > 0 || (antec.get(id) || 0) !== 0 || (compl.get(id) || 0) !== 0));
+      || (participa.get(id) && ((diaria.get(id) || 0) > 0 || (antec.get(id) || 0) !== 0 || (compl.get(id) || 0) !== 0 || consignado !== 0));
     if (!entra) continue;
     const bruto = (producao.get(id) || 0) + (diaria.get(id) || 0);
-    liquidos.set(id, arredondar(bruto - (antec.get(id) || 0) - (compl.get(id) || 0) - carry));
+    liquidos.set(id, arredondar(bruto - (antec.get(id) || 0) - (compl.get(id) || 0) - consignado - carry));
   }
   return liquidos;
 }

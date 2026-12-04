@@ -45,6 +45,7 @@ const ROTULOS_PAGAMENTO = {
   vale_ex_rh: 'Vale Ex RH',
   ferias: 'Férias',
   decimo_terceiro: '13º Salário',
+  consignado: 'Consignado',
   mes_anterior: 'Mês anterior'
 };
 
@@ -201,6 +202,7 @@ export async function exportarMedicaoDetalhadoExcel(linhas, mes) {
     { header: 'Adiantamento', key: 'adiantamento', width: 14 },
     { header: 'Férias', key: 'ferias', width: 12 },
     { header: '13º Salário', key: 'decimo_terceiro', width: 12 },
+    { header: 'Consignado', key: 'consignado', width: 12 },
     { header: 'Mês anterior', key: 'mes_anterior', width: 14 },
     { header: 'Total', key: 'total', width: 14 }
   ];
@@ -219,6 +221,7 @@ export async function exportarMedicaoDetalhadoExcel(linhas, mes) {
         adiantamento: formatarMoeda(dp.adiantamento),
         ferias: formatarMoeda(dp.ferias || 0),
         decimo_terceiro: formatarMoeda(dp.decimo_terceiro || 0),
+        consignado: formatarMoeda(dp.consignado || 0),
         mes_anterior: formatarMoeda(dp.mes_anterior || 0),
         total: formatarMoeda(item.valor_vale)
       };

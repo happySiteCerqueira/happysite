@@ -30,6 +30,7 @@ const { PDFParse } = require('pdf-parse');
 
 // Valor monetário no padrão brasileiro, com 2 casas decimais.
 const VALOR = String.raw`\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2}`;
+const RE_PARCELA_CONSIGNADO = new RegExp(String.raw`^\s*(${VALOR})\s+N[º°o.]`, 'i');
 
 // Marca o início de cada via do recibo.
 const RE_INICIO_VIA = /RECIBO\s+DE\s+PAGAMENTO\s+DE\s+SAL[AÁ]RIO/i;
@@ -225,6 +226,54 @@ function valorRubrica(codigo, texto) {
   return achou ? Math.round(total * 100) / 100 : 0;
 }
 
+// A rubrica 7305 pode ter várias parcelas em linhas próprias e continuar no recibo seguinte.
+function extrairConsignado(fragmentos) {
+  const erro = () => { throw new Error('Não foi possível identificar os valores da rubrica 7305 (Consignado).'); };
+  let aberto = false;
+  let pendente = false;
+  let total = 0;
+  let cabecalhoContinuacao = false;
+  for (const fragmento of fragmentos) {
+    for (const linha of fragmento.split('\n')) {
+      const limpa = linha.trim();
+      if (aberto && RE_CONTINUA.test(limpa)) { cabecalhoContinuacao = true; break; }
+      if (cabecalhoContinuacao) {
+        if (/^\s*(?:janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\/\d{4}/i.test(limpa)) {
+          cabecalhoContinuacao = false;
+        }
+        continue;
+      }
+      const codigo = /(?:^|\s)7305\s*$/.test(limpa) || /^7305\s+\S/.test(limpa);
+      if (codigo) {
+        if (pendente) erro();
+        aberto = true;
+        pendente = true;
+        const valor = valorRubrica('7305', limpa);
+        if (valor) { total += valor; pendente = false; }
+        continue;
+      }
+      if (!aberto) continue;
+      const parcela = RE_PARCELA_CONSIGNADO.exec(limpa);
+      if (parcela) {
+        total += parseValorMonetario(parcela[1]);
+        pendente = false;
+      } else if (/N[º°o.]\s*\d/i.test(limpa)) {
+        erro();
+      } else if (/SAL[AÁ]RIO\s+L[IÍ]QUIDO|^\s*(?:Totais|Total de)/i.test(limpa)
+        || /^\d{1,6}\s+\S/.test(limpa) || (/\s\d{1,6}$/.test(limpa) && !/N[º°o.]/i.test(limpa))) {
+        if (pendente) erro();
+        aberto = false;
+      }
+    }
+    if (!RE_CONTINUA.test(fragmento)) {
+      if (pendente) erro();
+      aberto = false;
+    }
+  }
+  if (cabecalhoContinuacao || pendente) erro();
+  return Math.round(total * 100) / 100;
+}
+
 // Lê o valor associado a "SALÁRIO LÍQUIDO" (última ocorrência do bloco consolidado).
 function extrairSalarioLiquido(texto) {
   RE_SALARIO_LIQUIDO.lastIndex = 0;
@@ -271,7 +320,7 @@ function assinaturaVia(via) {
     const limpa = linha.trim();
     const temCodigo = /^\d{1,6}\s+\S/.test(limpa) || /\s\d{1,6}$/.test(limpa);
     const maiuscula = limpa.toUpperCase();
-    if (temCodigo || maiuscula.includes('LÍQUIDO') || maiuscula.includes('LIQUIDO')) {
+    if (temCodigo || RE_PARCELA_CONSIGNADO.test(limpa) || maiuscula.includes('LÍQUIDO') || maiuscula.includes('LIQUIDO')) {
       relevantes.push(limpa.replace(/\s+/g, ' '));
     }
   }
@@ -332,6 +381,7 @@ function agruparVias(vias) {
       cod_953: valorRubrica(COD_VALE, texto),
       cod_91005: inss,
       cod_441: valorRubrica(COD_TAXA, texto),
+      cod_7305: extrairConsignado(registro.fragmentos),
       salario_liquido: extrairSalarioLiquido(texto)
     });
   }
@@ -401,5 +451,7 @@ module.exports = {
   segmentarVias,
   extrairNomeEMatricula,
   valorRubrica,
+  extrairConsignado,
+  agruparVias,
   extrairSalarioLiquido
 };

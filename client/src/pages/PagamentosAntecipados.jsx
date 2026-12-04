@@ -7,6 +7,9 @@ const ROTULOS = {
   fgts: 'INSS',
   taxa: 'Taxa',
   pagto: 'Pagto',
+  decimo_terceiro: '13º Salário',
+  ferias: 'Férias',
+  consignado: 'Consignado',
   vale_extra: 'Vale Extra',
   adiantamento: 'Adiantamento',
   vale_ex_rh: 'Vale Ex RH',
@@ -27,7 +30,7 @@ const CABECALHO_FIXO = {
 
 const COLUNAS_POR_MODO = {
   extras: { PF: ['vale_extra', 'vale_ex_rh', 'mes_anterior'], PJ: ['adiantamento', 'mes_anterior'] },
-  holerite: { PF: ['vale', 'fgts', 'taxa', 'pagto'], PJ: [] }
+  holerite: { PF: ['vale', 'fgts', 'taxa', 'pagto', 'decimo_terceiro', 'ferias', 'consignado'], PJ: [] }
 };
 
 export default function PagamentosAntecipados({ modo = 'extras' }) {
@@ -67,7 +70,7 @@ export default function PagamentosAntecipados({ modo = 'extras' }) {
     const key = `${item.colaborador_id}-${coluna}`;
     setSalvandoKey(key);
     try {
-      const { data } = await api.put('/pagamentos-antecipados/celula', {
+      await api.put('/pagamentos-antecipados/celula', {
         colaborador_id: item.colaborador_id,
         mes_ciclo: mes,
         coluna,
@@ -77,7 +80,7 @@ export default function PagamentosAntecipados({ modo = 'extras' }) {
       setPlanilha(prev => {
         const atualizarLista = lista => lista.map(i =>
           i.colaborador_id === item.colaborador_id
-            ? { ...i, [coluna]: Number(valor) || 0, total: data.total }
+            ? { ...i, [coluna]: Number(valor) || 0 }
             : i
         );
         return { ...prev, PJ: atualizarLista(prev.PJ), CPF: atualizarLista(prev.CPF) };
@@ -300,7 +303,7 @@ export default function PagamentosAntecipados({ modo = 'extras' }) {
       )}
       <p style={{ color: '#6b7280', fontSize: 12 }}>
         {ehHolerite
-          ? 'Vale, INSS, Taxa e Pagto vêm do PDF de holerites da contabilidade (importe acima) e também podem ser ajustados aqui. '
+          ? 'Os valores importados dos holerites, inclusive 13º, férias e consignado, podem ser ajustados aqui. '
           : 'Aqui ficam só os lançamentos internos: Vale Extra e Vale Ex RH (PF), Adiantamento (PJ) e o Mês anterior. Vale, INSS, Taxa e Pagto estão na aba Holerite. '}
         Edite os valores diretamente na tabela (clique, digite e saia do campo para salvar). O <strong>Total</strong> é calculado
         automaticamente e não pode ser editado. Valores de pessoas cuja medição do mês já foi paga ficam bloqueados (🔒).

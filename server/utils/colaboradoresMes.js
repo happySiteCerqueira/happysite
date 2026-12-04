@@ -23,7 +23,9 @@ const DIAS_CARENCIA_DESLIGADO = 35;
 // podem ser negativos (saldo a favor) e continuam sendo um lançamento válido.
 const SQL_PESSOAS_COM_LANCAMENTO = `
   SELECT colaborador_id FROM pagamentos_antecipados
-    WHERE mes_ciclo = ? AND (vale + fgts + taxa + pagto + vale_extra + adiantamento + vale_ex_rh) <> 0
+    WHERE mes_ciclo = ? AND (vale + fgts + taxa + pagto + vale_extra + adiantamento + vale_ex_rh + COALESCE(consignado_manual, consignado)) <> 0
+  UNION SELECT colaborador_id FROM holerite_complementar
+    WHERE mes_ciclo = ? AND (COALESCE(total_manual, vale + fgts + taxa + pagto) <> 0 OR consignado <> 0)
   UNION SELECT colaborador_id FROM diarias WHERE mes_ciclo = ? AND (quantidade <> 0 OR total <> 0)
   UNION SELECT colaborador_id FROM diaria_obras WHERE mes_ciclo = ? AND excluido = 0 AND quantidade <> 0
   UNION SELECT colaborador_id FROM obra_servico_celulas WHERE mes_ciclo = ? AND colaborador_id IS NOT NULL
@@ -38,7 +40,7 @@ function condicaoVisivelNoMes(mes, alias = 'c') {
   if (!mes) return { sql: `(${base})`, params: [] };
   return {
     sql: `(${base} OR ${alias}.id IN (${SQL_PESSOAS_COM_LANCAMENTO}))`,
-    params: [mes, mes, mes, mes, mes]
+    params: [mes, mes, mes, mes, mes, mes]
   };
 }
 

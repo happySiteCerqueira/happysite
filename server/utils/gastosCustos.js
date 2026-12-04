@@ -5,6 +5,7 @@
 const db = require('../db/database');
 const { condicaoVisivelNoMes } = require('./colaboradoresMes');
 const { obterConfigAdmissao } = require('./asoCusto');
+const { totalConsignado } = require('./holeriteValores');
 
 const SEM_OBRA = 'Sem obra definida';
 
@@ -202,7 +203,7 @@ const somaPor = (linhas, chave = 'valor') => {
 //
 // REGRA DE CUSTO DO HOLERITE (por pessoa e por mês):
 //   P = produção marcada nas obras + diárias   (já está nas obras certas, via marcação)
-//   H = holerite recebido NO MÊS = salário + férias + 13º (cada um = Vale + INSS + Taxa + Pagto).
+//   H = salário + férias + 13º (cada um = Vale + INSS + Taxa + Pagto) + consignado.
 //       Os três são SOMADOS em conjunto e comparados com P de uma vez, nunca separadamente.
 //   • H <= P → o custo já está na produção; do holerite NADA entra aqui.
 //   • H >  P → a diferença (H − P) é custo ainda não alocado e é rateada pelo ponto.
@@ -233,11 +234,11 @@ async function calcularCustosMes(mes, opcoes = {}) {
       `SELECT colaborador_id, SUM(valor) AS valor, COUNT(*)::int AS qtd
        FROM gastos_extras WHERE mes_referencia = ? AND excluido = 0 GROUP BY colaborador_id`, mes),
     db.all(
-      `SELECT colaborador_id, (vale + fgts + taxa + pagto) AS valor
+      `SELECT colaborador_id, (vale + fgts + taxa + pagto) AS valor, consignado, consignado_manual
        FROM pagamentos_antecipados
-       WHERE mes_ciclo = ? AND (vale + fgts + taxa + pagto) <> 0`, mes),
+       WHERE mes_ciclo = ? AND ((vale + fgts + taxa + pagto) <> 0 OR consignado <> 0 OR consignado_manual IS NOT NULL)`, mes),
     db.all(
-      `SELECT colaborador_id, tipo, SUM(vale + fgts + taxa + pagto) AS valor
+      `SELECT colaborador_id, tipo, SUM(COALESCE(total_manual, vale + fgts + taxa + pagto)) AS valor, SUM(consignado) AS consignado
        FROM holerite_complementar WHERE mes_ciclo = ? GROUP BY colaborador_id, tipo`, mes),
     db.all(
       `SELECT id AS colaborador_id FROM colaboradores
@@ -275,6 +276,7 @@ async function calcularCustosMes(mes, opcoes = {}) {
   const ext = somaPor(extras);
   const qtdExtras = new Map(extras.map(e => [e.colaborador_id, e.qtd]));
   const hol = somaPor(holerites);
+  const pagamentoPorPessoa = new Map(holerites.map(h => [h.colaborador_id, h]));
   const ferias = somaPor(complementares.filter(c => c.tipo === 'FERIAS'));
   const decimo = somaPor(complementares.filter(c => c.tipo === 'DECIMO_TERCEIRO'));
   const admitidosIds = new Set(admitidos.map(a => a.colaborador_id));
@@ -310,8 +312,9 @@ async function calcularCustosMes(mes, opcoes = {}) {
     const salario = arredondar(hol.get(c.id));
     const valorFerias = arredondar(ferias.get(c.id));
     const valorDecimo = arredondar(decimo.get(c.id));
-    // Salário + férias + 13º formam UM total, comparado de uma vez com a produção.
-    const recebido = Math.max(arredondar(salario + valorFerias + valorDecimo), 0);
+    const consignado = arredondar(totalConsignado(pagamentoPorPessoa.get(c.id), complementares.filter(h => h.colaborador_id === c.id)));
+    // Os componentes formam um total, comparado de uma vez com a produção.
+    const recebido = Math.max(arredondar(salario + valorFerias + valorDecimo + consignado), 0);
     const produzido = arredondar((prod.get(c.id) || 0) + (diar.get(c.id) || 0));
     const excedente = arredondar(Math.max(recebido - produzido, 0));
     const valorAdmissao = admitidosIds.has(c.id) ? custoAdmissao : 0;
@@ -366,6 +369,7 @@ async function calcularCustosMes(mes, opcoes = {}) {
       holerite_salario: salario,
       holerite_ferias: valorFerias,
       holerite_13: valorDecimo,
+      holerite_consignado: consignado,
       holerite_recebido: recebido,
       producao_diarias: produzido,
       holerite_custo: excedente,

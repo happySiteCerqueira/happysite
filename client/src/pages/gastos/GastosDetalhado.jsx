@@ -129,10 +129,11 @@ export default function GastosDetalhado({ mes }) {
                       {i.holerite_recebido > 0 && (
                         <div style={{ fontSize: 10, color: '#6b7280' }}>
                           recebeu {moeda(i.holerite_recebido)}
-                          {(i.holerite_ferias > 0 || i.holerite_13 > 0) && (
+                          {(i.holerite_ferias > 0 || i.holerite_13 > 0 || i.holerite_consignado > 0) && (
                             <> (salário {moeda(i.holerite_salario)}
                               {i.holerite_ferias > 0 && <> + férias {moeda(i.holerite_ferias)}</>}
-                              {i.holerite_13 > 0 && <> + 13º {moeda(i.holerite_13)}</>})</>
+                              {i.holerite_13 > 0 && <> + 13º {moeda(i.holerite_13)}</>}
+                              {i.holerite_consignado > 0 && <> + consignado {moeda(i.holerite_consignado)}</>})</>
                           )}
                           {' '}· produziu {moeda(i.producao_diarias)}
                         </div>

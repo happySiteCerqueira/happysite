@@ -188,7 +188,8 @@ const COLUNAS_IMPORTADAS = [
   { coluna: 'vale', rotulo: 'Vale (953)', doHolerite: h => h.cod_953 },
   { coluna: 'fgts', rotulo: 'INSS (91005)', doHolerite: h => h.cod_91005 },
   { coluna: 'taxa', rotulo: 'Taxa (441)', doHolerite: h => h.cod_441 },
-  { coluna: 'pagto', rotulo: 'Pagto (Líquido)', doHolerite: h => h.salario_liquido }
+  { coluna: 'pagto', rotulo: 'Pagto (Líquido)', doHolerite: h => h.salario_liquido },
+  { coluna: 'consignado', rotulo: 'Consignado (7305)', doHolerite: h => h.cod_7305 }
 ];
 
 function arredondar(valor) {
@@ -252,6 +253,8 @@ router.post('/importar/previa', upload.single('holerite'), async (req, res) => {
       ? await db.all('SELECT * FROM pagamentos_antecipados WHERE mes_ciclo = ?', mes)
       : await db.all('SELECT * FROM holerite_complementar WHERE mes_ciclo = ? AND tipo = ?', mes, tipo);
     const porColaborador = new Map(existentes.map(l => [l.colaborador_id, l]));
+    const pagamentos = tipo === 'SALARIO' ? existentes : await db.all('SELECT * FROM pagamentos_antecipados WHERE mes_ciclo = ?', mes);
+    const pagamentosPorPessoa = new Map(pagamentos.map(l => [l.colaborador_id, l]));
 
     // Medições já PAGAS travam a edição — exatamente como no lançamento manual.
     const medicoes = await db.all(
@@ -263,7 +266,10 @@ router.post('/importar/previa', upload.single('holerite'), async (req, res) => {
       const atual = porColaborador.get(pessoa.colaborador_id);
       const valores = {};
       const anteriores = {};
-      let houveMudanca = false;
+      const pagamento = pagamentosPorPessoa.get(pessoa.colaborador_id);
+      const ajusteConsignado = pagamento && pagamento.consignado_manual !== null && pagamento.consignado_manual !== undefined;
+      const ajusteComplementar = tipo !== 'SALARIO' && atual && atual.total_manual !== null && atual.total_manual !== undefined;
+      let houveMudanca = !!(ajusteConsignado || ajusteComplementar);
 
       for (const { coluna, doHolerite } of COLUNAS_IMPORTADAS) {
         const novo = arredondar(doHolerite(holerite));
@@ -287,6 +293,8 @@ router.post('/importar/previa', upload.single('holerite'), async (req, res) => {
         valores,
         anteriores,
         houve_mudanca: houveMudanca,
+        ajuste_consignado: !!ajusteConsignado,
+        ajuste_complementar: !!ajusteComplementar,
         bloqueado,
         // Por padrão vêm marcadas só as linhas que realmente mudam algo e não estão travadas.
         // Linhas cruzadas "por semelhança" exigem conferência humana, então vêm DESMARCADAS.
@@ -323,7 +331,7 @@ router.post('/importar/previa', upload.single('holerite'), async (req, res) => {
     });
   } catch (e) {
     console.error('[conciliacao] Falha na prévia da importação:', e);
-    res.status(500).json({ erro: 'Não foi possível ler o PDF enviado. Verifique se o arquivo não está protegido ou corrompido.' });
+    res.status(500).json({ erro: e.message.includes('rubrica 7305') ? e.message : 'Não foi possível ler o PDF enviado. Verifique se o arquivo não está protegido ou corrompido.' });
   }
 });
 
@@ -378,13 +386,15 @@ router.post('/importar/confirmar', express.json({ limit: '2mb' }), async (req, r
         if (tipo !== 'SALARIO') {
           // Férias / 13º: gravados à parte, nunca sobrescrevem o holerite de salário.
           await trx.run(
-            `INSERT INTO holerite_complementar (colaborador_id, mes_ciclo, tipo, vale, fgts, taxa, pagto, atualizado_por)
-             VALUES (?,?,?,?,?,?,?,?)
+            `INSERT INTO holerite_complementar (colaborador_id, mes_ciclo, tipo, vale, fgts, taxa, pagto, consignado, atualizado_por)
+             VALUES (?,?,?,?,?,?,?,?,?)
              ON CONFLICT (colaborador_id, mes_ciclo, tipo) DO UPDATE SET
                vale = EXCLUDED.vale, fgts = EXCLUDED.fgts, taxa = EXCLUDED.taxa, pagto = EXCLUDED.pagto,
+               consignado = EXCLUDED.consignado, total_manual = NULL,
                atualizado_por = EXCLUDED.atualizado_por, atualizado_em = NOW()`,
-            id, mes, tipo, valores.vale, valores.fgts, valores.taxa, valores.pagto, req.usuario.id
+            id, mes, tipo, valores.vale, valores.fgts, valores.taxa, valores.pagto, valores.consignado, req.usuario.id
           );
+          await trx.run('UPDATE pagamentos_antecipados SET consignado_manual = NULL WHERE colaborador_id = ? AND mes_ciclo = ?', id, mes);
           aplicados.push({ colaborador_id: id, nome: pessoa.nome, valores });
           continue;
         }
@@ -398,7 +408,7 @@ router.post('/importar/confirmar', express.json({ limit: '2mb' }), async (req, r
           // intactos, pois são lançamentos internos que o holerite desconhece.
           const sets = COLUNAS_IMPORTADAS.map(c => `${c.coluna} = ?`).join(', ');
           await trx.run(
-            `UPDATE pagamentos_antecipados SET ${sets}, atualizado_por = ?, atualizado_em = NOW() WHERE id = ?`,
+            `UPDATE pagamentos_antecipados SET ${sets}, consignado_manual = NULL, atualizado_por = ?, atualizado_em = NOW() WHERE id = ?`,
             ...COLUNAS_IMPORTADAS.map(c => valores[c.coluna]), req.usuario.id, existente.id
           );
         } else {

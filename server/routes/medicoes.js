@@ -9,6 +9,7 @@ const { permissaoModulo } = require('../utils/permissaoModulo');
 const { registrar } = require('../utils/auditoria');
 const { rotuloCelula } = require('../utils/celulasLabel');
 const { carregarMesAnterior } = require('../utils/mesAnterior');
+const { totalComplementar, totalConsignado } = require('../utils/holeriteValores');
 
 // Extrai o número do andar a partir do rótulo já formatado (ex: "3º Andar - Apto 302" -> 3).
 // Itens sem andar (Térreo, Fundação, Diárias, etc.) recebem um número bem alto para ficarem
@@ -147,13 +148,14 @@ router.get('/gerar', async (req, res) => {
       `SELECT c.id as colaborador_id, c.nome, c.tipo, c.documento, c.pix, c.banco, c.agencia, c.conta, c.funcao, c.contato_responsavel
        FROM pagamentos_antecipados pa JOIN colaboradores c ON c.id = pa.colaborador_id
        WHERE pa.mes_ciclo = ? AND c.participa_producao = TRUE
-         AND (pa.vale + pa.fgts + pa.taxa + pa.pagto + pa.vale_extra + pa.adiantamento + pa.vale_ex_rh) <> 0`, mes
+         AND (pa.vale + pa.fgts + pa.taxa + pa.pagto + pa.vale_extra + pa.adiantamento + pa.vale_ex_rh + COALESCE(pa.consignado_manual, pa.consignado)) <> 0`, mes
     );
     // Férias e 13º salário também descontam a Medição: quem só recebeu isso no mês entra na lista.
     const complementaresMes = await db.all(
       `SELECT DISTINCT c.id as colaborador_id, c.nome, c.tipo, c.documento, c.pix, c.banco, c.agencia, c.conta, c.funcao, c.contato_responsavel
        FROM holerite_complementar hc JOIN colaboradores c ON c.id = hc.colaborador_id
-       WHERE hc.mes_ciclo = ? AND c.participa_producao = TRUE AND (hc.vale + hc.fgts + hc.taxa + hc.pagto) <> 0`, mes
+       WHERE hc.mes_ciclo = ? AND c.participa_producao = TRUE
+         AND (COALESCE(hc.total_manual, hc.vale + hc.fgts + hc.taxa + hc.pagto) <> 0 OR hc.consignado <> 0)`, mes
     );
     colaboradoresExtras = [...diariasMes, ...antecipadosMes, ...complementaresMes];
   }
@@ -245,16 +247,17 @@ router.get('/gerar', async (req, res) => {
     // Férias e 13º (holerites complementares) descontam da Medição exatamente como o holerite de
     // salário: o desconto é o pacote total recebido no mês.
     const complementares = await db.all(
-      'SELECT tipo, vale, fgts, taxa, pagto FROM holerite_complementar WHERE colaborador_id = ? AND mes_ciclo = ?', p.colaborador_id, mes
+      'SELECT * FROM holerite_complementar WHERE colaborador_id = ? AND mes_ciclo = ?', p.colaborador_id, mes
     );
     const somaCompl = tipo => complementares
       .filter(c => c.tipo === tipo)
-      .reduce((s, c) => s + (c.vale || 0) + (c.fgts || 0) + (c.taxa || 0) + (c.pagto || 0), 0);
+      .reduce((s, c) => s + totalComplementar(c), 0);
     const totalFerias = somaCompl('FERIAS');
     const totalDecimo = somaCompl('DECIMO_TERCEIRO');
+    const consignado = totalConsignado(l, complementares);
     const mesAnterior = (mesAnteriorMapa.get(p.colaborador_id) || {}).efetivo || 0;
     const totalAntecipado = (l ? (l.vale + l.fgts + l.taxa + l.pagto + l.vale_extra + l.adiantamento + (l.vale_ex_rh || 0)) : 0)
-      + totalFerias + totalDecimo + mesAnterior;
+      + totalFerias + totalDecimo + consignado + mesAnterior;
     const diaria = await db.get('SELECT * FROM diarias WHERE colaborador_id = ? AND mes_ciclo = ?', p.colaborador_id, mes);
     const totalDiarias = diaria ? diaria.total : 0;
 
@@ -295,7 +298,7 @@ router.get('/gerar', async (req, res) => {
     // Detalhamento do pagamento antecipado (usado na exportação "com detalhe"), abrindo cada
     // componente individual do desconto (Vale, FGTS, Taxa, Pagto, Vale Extra, Adiantamento),
     // em vez de mostrar apenas o total já somado.
-    const detalhePagamento = (l || totalFerias || totalDecimo || mesAnterior) ? {
+    const detalhePagamento = (l || totalFerias || totalDecimo || consignado || mesAnterior) ? {
       vale: l ? l.vale || 0 : 0,
       fgts: l ? l.fgts || 0 : 0,
       taxa: l ? l.taxa || 0 : 0,
@@ -305,6 +308,7 @@ router.get('/gerar', async (req, res) => {
       vale_ex_rh: l ? l.vale_ex_rh || 0 : 0,
       ferias: totalFerias,
       decimo_terceiro: totalDecimo,
+      consignado,
       mes_anterior: mesAnterior
     } : null;
 

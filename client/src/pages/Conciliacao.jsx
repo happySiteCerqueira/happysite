@@ -44,7 +44,8 @@ const COLUNAS_IMPORT = [
   { coluna: 'vale', rotulo: 'Vale (953)' },
   { coluna: 'fgts', rotulo: 'INSS (91005)' },
   { coluna: 'taxa', rotulo: 'Taxa (441)' },
-  { coluna: 'pagto', rotulo: 'Pagto (Líquido)' }
+  { coluna: 'pagto', rotulo: 'Pagto (Líquido)' },
+  { coluna: 'consignado', rotulo: 'Consignado (7305)' }
 ];
 
 // modoFixo="importar" é usado em Financeiro > Gastos > Dados: mostra só a importação do PDF,
@@ -409,7 +410,7 @@ function PainelImportacao({
       <div className="card" style={{ marginBottom: 16 }}>
         <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 10 }}>
           Lê o PDF dos Holerites de <strong>{rotuloTipo}</strong> e preenche automaticamente <strong>Vale</strong>,{' '}
-          <strong>INSS</strong>, <strong>Taxa</strong> e <strong>Pagto</strong> de{' '}
+          <strong>INSS</strong>, <strong>Taxa</strong>, <strong>Pagto</strong> e <strong>Consignado</strong> de{' '}
           <strong>{rotuloMes(mes)}</strong>. Você confere tudo antes de gravar.
           {tipo === 'SALARIO'
             ? ' A edição manual continua disponível na tabela do Holerite.'
@@ -511,6 +512,7 @@ function PropostaImportacao({
 function SituacaoItem({ item }) {
   if (item.bloqueado) return <span style={{ color: '#b91c1c' }}>🔒 {item.motivo_bloqueio}</span>;
   if (item.match_aproximado) return <span style={{ color: '#b45309' }}>⚠️ Confira o nome</span>;
+  if (item.ajuste_consignado || item.ajuste_complementar) return <span style={{ color: '#b45309' }}>Vai substituir ajuste manual</span>;
   if (!item.houve_mudanca) return <span style={{ color: '#6b7280' }}>Já está igual</span>;
   if (item.ja_tinha_lancamento) return <span style={{ color: '#b45309' }}>Vai substituir</span>;
   return <span style={{ color: '#166534' }}>Novo lançamento</span>;
@@ -575,6 +577,8 @@ function TabelaProposta({ itens, selecionados, setSelecionados, processando }) {
         ℹ️ <strong>Vale Extra</strong>, <strong>Vale Ex RH</strong> e <strong>Adiantamento</strong>{' '}
         não existem no holerite e <strong>não são alterados</strong> pela importação — continuam
         como foram lançados manualmente.
+        A importação substitui ajustes manuais do consignado e do total de férias ou 13º do tipo importado.
+        Confira o Vale Ex RH para não descontar novamente consignados já lançados nele.
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ const { autenticar, permitir } = require('../utils/auth');
 const { registrar } = require('../utils/auditoria');
 const { condicaoVisivelNoMes } = require('../utils/colaboradoresMes');
 const { carregarMesAnterior } = require('../utils/mesAnterior');
+const { totalComplementar, totalConsignado } = require('../utils/holeriteValores');
 
 const router = express.Router();
 
@@ -21,12 +22,17 @@ async function podeEditarMesAnterior(usuario) {
 }
 
 // Colunas de valores por tipo de pessoa
-const COLUNAS_PF = ['vale', 'fgts', 'taxa', 'pagto', 'vale_extra', 'vale_ex_rh'];
+const COLUNAS_PF = ['vale', 'fgts', 'taxa', 'pagto', 'vale_extra', 'vale_ex_rh', 'ferias', 'decimo_terceiro', 'consignado'];
 const COLUNAS_PJ = ['adiantamento'];
 
 function calcularTotal(linha) {
   return (linha.vale || 0) + (linha.fgts || 0) + (linha.taxa || 0) +
     (linha.pagto || 0) + (linha.vale_extra || 0) + (linha.adiantamento || 0) + (linha.vale_ex_rh || 0);
+}
+
+function calcularTotalPessoa(linha, complementares) {
+  return calcularTotal(linha || {}) + complementares.reduce((s, c) => s + totalComplementar(c), 0)
+    + totalConsignado(linha, complementares);
 }
 
 // Planilha do mês: uma linha por pessoa ativa, agrupada por PJ/CPF, com os valores
@@ -49,6 +55,7 @@ router.get('/planilha', async (req, res) => {
     pessoas = [...pessoas, ...extras].sort((a, b) => a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome, 'pt-BR'));
   }
   const lancamentos = await db.all('SELECT * FROM pagamentos_antecipados WHERE mes_ciclo = ?', mes);
+  const complementares = await db.all('SELECT * FROM holerite_complementar WHERE mes_ciclo = ?', mes);
   const porPessoa = {};
   lancamentos.forEach(l => { porPessoa[l.colaborador_id] = l; });
 
@@ -62,6 +69,10 @@ router.get('/planilha', async (req, res) => {
     const medicao = medicaoPorPessoa[p.id];
     const bloqueado = !!(medicao && medicao.status === 'PAGO');
     const mAnt = mesAnteriorMapa.get(p.id) || { auto: 0, manual: null, efetivo: 0 };
+    const compl = complementares.filter(c => c.colaborador_id === p.id);
+    const ferias = totalComplementar(compl.find(c => c.tipo === 'FERIAS'));
+    const decimo = totalComplementar(compl.find(c => c.tipo === 'DECIMO_TERCEIRO'));
+    const consignado = totalConsignado(l, compl);
     resultado[p.tipo].push({
       colaborador_id: p.id,
       nome: p.nome,
@@ -72,6 +83,9 @@ router.get('/planilha', async (req, res) => {
       fgts: l.fgts || 0,
       taxa: l.taxa || 0,
       pagto: l.pagto || 0,
+      ferias,
+      decimo_terceiro: decimo,
+      consignado,
       vale_extra: l.vale_extra || 0,
       adiantamento: l.adiantamento || 0,
       vale_ex_rh: l.vale_ex_rh || 0,
@@ -79,7 +93,7 @@ router.get('/planilha', async (req, res) => {
       mes_anterior: mAnt.efetivo,
       mes_anterior_auto: mAnt.auto,
       mes_anterior_manual: mAnt.manual !== null,
-      total: calcularTotal(l),
+      total: calcularTotalPessoa(l, compl),
       bloqueado
     });
   });
@@ -168,22 +182,41 @@ router.put('/celula', async (req, res) => {
     return res.status(400).json({ erro: 'Não é possível editar: a medição deste mês já foi paga.' });
   }
 
-  const valorNum = Number(valor) || 0;
+  const valorNum = Number(valor);
+  if (valor === '' || valor === null || !Number.isFinite(valorNum)) {
+    return res.status(400).json({ erro: 'Informe um valor numérico válido.' });
+  }
+
+  if (coluna === 'ferias' || coluna === 'decimo_terceiro') {
+    const tipo = coluna === 'ferias' ? 'FERIAS' : 'DECIMO_TERCEIRO';
+    await db.run(
+      `INSERT INTO holerite_complementar (colaborador_id, mes_ciclo, tipo, total_manual, atualizado_por)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (colaborador_id, mes_ciclo, tipo) DO UPDATE SET
+         total_manual = EXCLUDED.total_manual, atualizado_por = EXCLUDED.atualizado_por, atualizado_em = NOW()`,
+      colaborador_id, mes_ciclo, tipo, valorNum, req.usuario.id
+    );
+    await registrar(req.usuario.id, 'EDITAR_HOLERITE_COMPLEMENTAR', 'holerite_complementar', null, { colaborador_id, mes_ciclo, tipo, valor: valorNum });
+    const pagamento = await db.get('SELECT * FROM pagamentos_antecipados WHERE colaborador_id = ? AND mes_ciclo = ?', colaborador_id, mes_ciclo);
+    const complementares = await db.all('SELECT * FROM holerite_complementar WHERE colaborador_id = ? AND mes_ciclo = ?', colaborador_id, mes_ciclo);
+    return res.json({ ok: true, total: calcularTotalPessoa(pagamento, complementares) });
+  }
 
   const existente = await db.get(
     'SELECT * FROM pagamentos_antecipados WHERE colaborador_id = ? AND mes_ciclo = ?',
     colaborador_id, mes_ciclo
   );
 
+  const colunaBanco = coluna === 'consignado' ? 'consignado_manual' : coluna;
   let linha;
   if (existente) {
     await db.run(
-      `UPDATE pagamentos_antecipados SET ${coluna} = ?, atualizado_por = ?, atualizado_em = NOW() WHERE id = ?`,
+      `UPDATE pagamentos_antecipados SET ${colunaBanco} = ?, atualizado_por = ?, atualizado_em = NOW() WHERE id = ?`,
       valorNum, req.usuario.id, existente.id
     );
     linha = await db.get('SELECT * FROM pagamentos_antecipados WHERE id = ?', existente.id);
   } else {
-    const campos = ['colaborador_id', 'mes_ciclo', coluna, 'atualizado_por'];
+    const campos = ['colaborador_id', 'mes_ciclo', colunaBanco, 'atualizado_por'];
     const valores = [colaborador_id, mes_ciclo, valorNum, req.usuario.id];
     const info = await db.run(
       `INSERT INTO pagamentos_antecipados (${campos.join(',')}) VALUES (${campos.map(() => '?').join(',')})`,
@@ -194,7 +227,8 @@ router.put('/celula', async (req, res) => {
 
   await registrar(req.usuario.id, 'EDITAR_PAGAMENTO_ANTECIPADO', 'pagamentos_antecipados', linha.id, { colaborador_id, mes_ciclo, coluna, valor: valorNum });
 
-  res.json({ ok: true, total: calcularTotal(linha) });
+  const complementares = await db.all('SELECT * FROM holerite_complementar WHERE colaborador_id = ? AND mes_ciclo = ?', colaborador_id, mes_ciclo);
+  res.json({ ok: true, total: calcularTotalPessoa(linha, complementares) });
 });
 
 module.exports = router;
