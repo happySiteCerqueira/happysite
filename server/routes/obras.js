@@ -865,6 +865,7 @@ router.post('/servicos/:servicoId/celulas', permitir('ENGENHEIRO', 'MESTRE', 'AD
 
     const valorTotal = qtd * (servico.valor_unitario || 0);
     const valorPorMembro = valorTotal / membros.length;
+    const quantidadePorMembro = qtd / membros.length;
 
     // limpa marcações anteriores desta célula/mês antes de gravar o novo grupo
     await db.run('DELETE FROM obra_servico_celulas WHERE obra_servico_id=? AND celula_key=? AND mes_ciclo=?',
@@ -874,7 +875,7 @@ router.post('/servicos/:servicoId/celulas', permitir('ENGENHEIRO', 'MESTRE', 'AD
       await db.run(`INSERT INTO obra_servico_celulas
         (obra_servico_id, celula_key, colaborador_id, grupo_id, mes_ciclo, quantidade, valor, criado_por)
         VALUES (?,?,?,?,?,?,?,?)`,
-        req.params.servicoId, celula_key, m.colaborador_id, grupo_id, mes_ciclo, qtd, valorPorMembro, req.usuario.id);
+        req.params.servicoId, celula_key, m.colaborador_id, grupo_id, mes_ciclo, quantidadePorMembro, valorPorMembro, req.usuario.id);
     }
 
     await registrar(req.usuario.id, 'MARCAR_CELULA_GRUPO', 'obra_servico_celulas', req.params.servicoId, { celula_key, grupo_id, mes_ciclo, valorTotal });

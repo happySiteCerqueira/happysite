@@ -90,6 +90,9 @@ export default function ObraDetalhe() {
   const [valorQtdVariosAndares, setValorQtdVariosAndares] = useState('');
   const [andaresSelecionadosQtd, setAndaresSelecionadosQtd] = useState(new Set());
   const [aplicandoQtdVariosAndares, setAplicandoQtdVariosAndares] = useState(false);
+  const [mostrarQtdCelula, setMostrarQtdCelula] = useState(false);
+  const [valorQtdCelula, setValorQtdCelula] = useState('');
+  const [salvandoQtdCelula, setSalvandoQtdCelula] = useState(false);
 
   function carregarObra() {
     api.get(`/obras/${id}`).then(res => {
@@ -776,6 +779,37 @@ export default function ObraDetalhe() {
     setMostrarQtdVariosAndares(true);
   }
 
+  function abrirQtdCelula() {
+    if (!celulaSelecionada) return;
+    const qtdAtual = quantidadesMapa[celulaSelecionada];
+    setValorQtdCelula(qtdAtual != null ? String(qtdAtual) : '');
+    setMostrarQtdCelula(true);
+  }
+
+  async function salvarQtdCelula() {
+    if (!celulaSelecionada) return;
+    const quantidade = Number(valorQtdCelula);
+    if (valorQtdCelula.trim() === '' || !Number.isFinite(quantidade)) {
+      alert('Informe uma quantidade válida.');
+      return;
+    }
+
+    setSalvandoQtdCelula(true);
+    try {
+      await api.put(`/obras/servicos/${servicoAtivoId}/quantidades`, {
+        celula_key: celulaSelecionada,
+        quantidade
+      });
+      setQuantidadesMapa(prev => ({ ...prev, [celulaSelecionada]: quantidade }));
+      setQuantidadeModalCelula(String(quantidade));
+      setMostrarQtdCelula(false);
+    } catch (err) {
+      alert(err.response?.data?.erro || 'Erro ao salvar a quantidade deste local.');
+    } finally {
+      setSalvandoQtdCelula(false);
+    }
+  }
+
   function alternarAndarQtd(andar) {
     setAndaresSelecionadosQtd(prev => {
       const novo = new Set(prev);
@@ -1191,16 +1225,21 @@ export default function ObraDetalhe() {
             )}
             <button className="btn-danger" style={{ marginTop: 12, width: '100%' }} onClick={desmarcar}>Remover marcação</button>
 
-            {infoReplicacao(celulaSelecionada) && temPermissao('RH', 'ADM', 'ENGENHEIRO', 'MESTRE') && (
-              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+            {temPermissao('RH', 'ADM', 'ENGENHEIRO', 'MESTRE') && (
+              <div className="flex-col gap-2" style={{ marginTop: 8 }}>
+                <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirQtdCelula}>
+                  🔢 Definir quantidade neste local
+                </button>
+                {infoReplicacao(celulaSelecionada) && (
+                  <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirQtdVariosAndares}>
+                    ↕️ Aplicar quantidade em vários andares
+                  </button>
+                )}
                 {REGEX_APTO.test(celulaSelecionada) && (
-                  <button className="btn-secondary btn-sm" style={{ flex: 1 }} onClick={abrirAlterarNome}>
+                  <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirAlterarNome}>
                     ✏️ Alterar nome
                   </button>
                 )}
-                <button className="btn-secondary btn-sm" style={{ flex: 1 }} onClick={abrirQtdVariosAndares}>
-                  🔢 Definir quantidade
-                </button>
               </div>
             )}
           </div>
@@ -1365,6 +1404,34 @@ export default function ObraDetalhe() {
               <button className="btn-secondary" style={{ flex: 1 }} onClick={() => setMostrarAlterarNome(false)}>Cancelar</button>
               <button className="btn-primary" style={{ flex: 1 }} disabled={salvandoNome || !novoNomeApto.trim()} onClick={salvarNomeApto}>
                 {salvandoNome ? 'Salvando...' : 'Salvar'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mostrarQtdCelula && celulaSelecionada && (
+        <div className="modal-overlay" style={{ zIndex: 60 }}>
+          <div className="modal-content" style={{ width: 360 }} onClick={e => e.stopPropagation()}>
+            <h4>Definir quantidade neste local</h4>
+            <p style={{ fontSize: 12, color: '#6b7280' }}>
+              {rotulosAptos[celulaSelecionada] || celulaSelecionada}
+            </p>
+            <label>Quantidade ({servicoAtivo?.unidade || 'un'})</label>
+            <input
+              type="number"
+              step="0.01"
+              value={valorQtdCelula}
+              onChange={e => setValorQtdCelula(e.target.value)}
+              style={{ width: '100%', marginBottom: 12 }}
+              autoFocus
+            />
+            <div className="flex gap-2">
+              <button className="btn-secondary" style={{ flex: 1 }} onClick={() => setMostrarQtdCelula(false)}>
+                Cancelar
+              </button>
+              <button className="btn-primary" style={{ flex: 1 }} disabled={salvandoQtdCelula} onClick={salvarQtdCelula}>
+                {salvandoQtdCelula ? 'Salvando...' : 'Salvar quantidade'}
               </button>
             </div>
           </div>
