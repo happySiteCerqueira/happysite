@@ -24,6 +24,21 @@ function numeroAndarDoRotulo(rotulo) {
   return 9999;
 }
 
+function quantidadeMedida(linha) {
+  const quantidadeGravada = Number(linha.quantidade);
+  const quantidadeTotal = linha.quantidade_cadastrada == null ? 1 : Number(linha.quantidade_cadastrada);
+  const quantidadePessoas = Number(linha.quantidade_pessoas) || 1;
+
+  // Marcações antigas por grupo gravaram a quantidade total em cada integrante, embora o valor
+  // já estivesse dividido. Corrige a exibição sem alterar o histórico pago nem os dados gravados.
+  if (linha.grupo_id && !linha.grupo_pago && quantidadePessoas > 1
+      && Math.abs(quantidadeGravada - quantidadeTotal) < 0.000001) {
+    return quantidadeTotal / quantidadePessoas;
+  }
+
+  return linha.quantidade;
+}
+
 
 const router = express.Router();
 
@@ -112,11 +127,24 @@ router.get('/gerar', async (req, res) => {
     SELECT c.id as colaborador_id, c.nome, c.tipo, c.documento, c.pix, c.banco, c.agencia, c.conta,
            c.funcao, c.contato_responsavel,
            o.id as obra_id, o.nome as obra_nome, os.nome as servico_nome,
-           cel.celula_key, cel.quantidade, cel.valor
+           cel.celula_key, cel.grupo_id, cel.quantidade, cel.valor,
+           oq.quantidade AS quantidade_cadastrada,
+           COUNT(*) OVER (
+             PARTITION BY cel.obra_servico_id, cel.celula_key, cel.mes_ciclo, cel.grupo_id
+           ) AS quantidade_pessoas,
+           BOOL_OR(EXISTS (
+             SELECT 1 FROM medicoes m
+             WHERE m.colaborador_id = cel.colaborador_id
+               AND m.mes_ciclo = cel.mes_ciclo AND m.status = 'PAGO'
+           )) OVER (
+             PARTITION BY cel.obra_servico_id, cel.celula_key, cel.mes_ciclo, cel.grupo_id
+           ) AS grupo_pago
     FROM obra_servico_celulas cel
     JOIN obra_servicos os ON os.id = cel.obra_servico_id
     JOIN obras o ON o.id = os.obra_id
     JOIN colaboradores c ON c.id = cel.colaborador_id
+    LEFT JOIN obra_servico_quantidades oq
+      ON oq.obra_servico_id = cel.obra_servico_id AND oq.celula_key = cel.celula_key
     WHERE cel.mes_ciclo = ? ${filtroObra}
     ORDER BY c.tipo, c.nome, o.nome, os.nome
   `, ...params);
@@ -213,7 +241,7 @@ router.get('/gerar', async (req, res) => {
       servico: l.servico_nome,
       celula: l.celula_key,
       celula_label: celulaLabel,
-      quantidade: l.quantidade,
+      quantidade: quantidadeMedida(l),
       valor: l.valor
     });
     porPessoa[l.colaborador_id].valor_bruto += l.valor;

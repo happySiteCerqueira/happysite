@@ -20,7 +20,8 @@ mock('../db/database', {
   async all(sql) {
     if (sql.includes('FROM obra_servico_celulas cel')) return [{
       colaborador_id: 1, nome: pessoa.nome, tipo: 'CPF', obra_id: 1, obra_nome: 'Obra',
-      servico_nome: 'Serviço', celula_key: 'item', quantidade: 1, valor: 5000
+      servico_nome: 'Serviço', celula_key: 'item', grupo_id: 5, quantidade: 1, valor: 5000,
+      quantidade_cadastrada: 1, quantidade_pessoas: 2, grupo_pago: pago
     }];
     if (sql.includes('FROM obra_apto_rotulos')) return [];
     if (sql.includes('FROM colaboradores c WHERE')) return [pessoa];
@@ -79,6 +80,7 @@ test('colunas editáveis refletem na planilha e no desconto da medição e respe
     assert.equal(planilha.CPF[0].decimo_terceiro, 500);
     assert.equal(planilha.CPF[0].consignado, 150);
     let medicao = (await get('/medicoes/gerar?mes=2026-12'))[0];
+    assert.equal(medicao.itens[0].quantidade, 0.5);
     assert.equal(medicao.valor_vale, 1970);
     assert.equal(medicao.valor_liquido, 3030);
     assert.equal((await editar('ferias', 350)).status, 200);
@@ -93,6 +95,8 @@ test('colunas editáveis refletem na planilha e no desconto da medição e respe
     assert.equal(medicao.detalhe_pagamento.consignado, 80);
     assert.equal(medicao.valor_liquido, 2950);
     pago = true;
+    medicao = (await get('/medicoes/gerar?mes=2026-12'))[0];
+    assert.equal(medicao.itens[0].quantidade, 1);
     assert.equal((await editar('consignado', 100)).status, 400);
     assert.equal(pagamento.consignado_manual, 80);
   } finally {
