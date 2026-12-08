@@ -97,3 +97,42 @@ export function gerarListaCelulas(obra, modoMedicao, rotulosAptos) {
 
   return lista;
 }
+
+// Retorna apenas células existentes na mesma posição vertical, inclusive em outros blocos.
+export function celulasMesmaColuna(obra, modoMedicao, rotulosAptos, origem) {
+  const lista = gerarListaCelulas(obra, modoMedicao, rotulosAptos);
+  const apto = /^apto-b\d+-a\d+-(\d+)$/.exec(origem) || /^terreo-(\d+)$/.exec(origem);
+  const referencia = /^(corredor|elevador|escada)-(?:b\d+-a\d+|terreo|atico)$/.exec(origem);
+  const lado = /^pav-b\d+-a\d+-(frente|fundo)$/.exec(origem) || /^terreo-(frente|fundo)$/.exec(origem);
+  const pavimento = /^pav-b\d+-a\d+$/.test(origem) || origem === 'terreo-grupo';
+
+  if (apto && (modoMedicao === 'apartamento')) {
+    if (origem.startsWith('terreo-') && obra.terreo_tipo !== 'apartamento') {
+      return lista.filter(item => item.key === origem);
+    }
+    const posicao = Number(apto[1]);
+    return lista.filter(item => {
+      const m = /^apto-b\d+-a\d+-(\d+)$/.exec(item.key);
+      if (m) return Number(m[1]) === posicao;
+      return obra.terreo_tipo === 'apartamento' && item.key === `terreo-${posicao}`;
+    });
+  }
+  if (referencia && modoMedicao === 'apartamento') {
+    return lista.filter(item => new RegExp(`^${referencia[1]}-(?:b\\d+-a\\d+|terreo|atico)$`).test(item.key));
+  }
+  if (lado && modoMedicao === 'frente_fundo') {
+    return lista.filter(item => {
+      if (item.key === `terreo-${lado[1]}`) {
+        const qtd = obra.terreo_tipo === 'apartamento' ? (obra.terreo_qtd_apto || 1) : 1;
+        return lado[1] === 'frente' || qtd > 1;
+      }
+      const m = /^pav-b(\d+)-a\d+-(frente|fundo)$/.exec(item.key);
+      if (!m || m[2] !== lado[1]) return false;
+      return lado[1] === 'frente' || Number(obra.blocos_pavimentos[Number(m[1])].apto_por_andar) > 1;
+    });
+  }
+  if (pavimento && modoMedicao === 'pavimento') {
+    return lista.filter(item => /^pav-b\d+-a\d+$/.test(item.key) || item.key === 'terreo-grupo');
+  }
+  return lista.filter(item => item.key === origem);
+}

@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useApuracao } from '../context/ApuracaoContext';
 import PredioDesenho from '../components/PredioDesenho';
 import ObraWizard from '../components/ObraWizard';
-import { gerarListaCelulas } from '../utils/celulasPredio';
+import { gerarListaCelulas, celulasMesmaColuna } from '../utils/celulasPredio';
 
 export default function ObraDetalhe() {
   const { id } = useParams();
@@ -85,14 +85,10 @@ export default function ObraDetalhe() {
   const [novoNomeAndar, setNovoNomeAndar] = useState('');
   const [salvandoAndar, setSalvandoAndar] = useState(false);
 
-  // ---- Definir quantidade em vários andares (atalho direto do desenho) ----
-  const [mostrarQtdVariosAndares, setMostrarQtdVariosAndares] = useState(false);
-  const [valorQtdVariosAndares, setValorQtdVariosAndares] = useState('');
-  const [andaresSelecionadosQtd, setAndaresSelecionadosQtd] = useState(new Set());
-  const [aplicandoQtdVariosAndares, setAplicandoQtdVariosAndares] = useState(false);
-  const [mostrarQtdCelula, setMostrarQtdCelula] = useState(false);
+  const [celulaQtd, setCelulaQtd] = useState(null);
   const [valorQtdCelula, setValorQtdCelula] = useState('');
   const [salvandoQtdCelula, setSalvandoQtdCelula] = useState(false);
+  const [celulasSelecionadasQtd, setCelulasSelecionadasQtd] = useState(new Set());
 
   function carregarObra() {
     api.get(`/obras/${id}`).then(res => {
@@ -770,83 +766,52 @@ export default function ObraDetalhe() {
     setSalvandoNome(false);
   }
 
-  // ---- Definir quantidade em vários andares (atalho direto do clique no desenho) ----
-  function abrirQtdVariosAndares() {
-    if (!celulaSelecionada) return;
-    const qtdAtual = quantidadesMapa[celulaSelecionada];
-    setValorQtdVariosAndares(qtdAtual != null ? String(qtdAtual) : '');
-    setAndaresSelecionadosQtd(new Set());
-    setMostrarQtdVariosAndares(true);
-  }
-
-  function abrirQtdCelula() {
-    if (!celulaSelecionada) return;
-    const qtdAtual = quantidadesMapa[celulaSelecionada];
+  function abrirQtdCelula(key) {
+    const qtdAtual = quantidadesMapa[key];
     setValorQtdCelula(qtdAtual != null ? String(qtdAtual) : '');
-    setMostrarQtdCelula(true);
+    setCelulasSelecionadasQtd(new Set([key]));
+    setCelulaQtd(key);
   }
 
   async function salvarQtdCelula() {
-    if (!celulaSelecionada) return;
+    if (!celulaQtd) return;
     const quantidade = Number(valorQtdCelula);
-    if (valorQtdCelula.trim() === '' || !Number.isFinite(quantidade)) {
-      alert('Informe uma quantidade válida.');
+    if (valorQtdCelula.trim() === '' || !Number.isFinite(quantidade) || quantidade < 0) {
+      alert('Informe uma quantidade válida, maior ou igual a zero.');
+      return;
+    }
+    if (celulasSelecionadasQtd.size === 0) {
+      alert('Selecione pelo menos um local.');
       return;
     }
 
     setSalvandoQtdCelula(true);
     try {
-      await api.put(`/obras/servicos/${servicoAtivoId}/quantidades`, {
-        celula_key: celulaSelecionada,
+      const celulas = Array.from(celulasSelecionadasQtd);
+      await api.put(`/obras/servicos/${servicoAtivoId}/quantidades-em-lote`, {
+        celulas,
         quantidade
       });
-      setQuantidadesMapa(prev => ({ ...prev, [celulaSelecionada]: quantidade }));
-      setQuantidadeModalCelula(String(quantidade));
-      setMostrarQtdCelula(false);
+      setQuantidadesMapa(prev => {
+        const novo = { ...prev };
+        celulas.forEach(key => { novo[key] = quantidade; });
+        return novo;
+      });
+      if (celulas.includes(celulaSelecionada)) setQuantidadeModalCelula(String(quantidade));
+      setCelulaQtd(null);
     } catch (err) {
-      alert(err.response?.data?.erro || 'Erro ao salvar a quantidade deste local.');
+      alert(err.response?.data?.erro || 'Erro ao salvar as quantidades.');
     } finally {
       setSalvandoQtdCelula(false);
     }
   }
 
-  function alternarAndarQtd(andar) {
-    setAndaresSelecionadosQtd(prev => {
+  function alternarCelulaQtd(key) {
+    setCelulasSelecionadasQtd(prev => {
       const novo = new Set(prev);
-      if (novo.has(andar)) novo.delete(andar); else novo.add(andar);
+      if (novo.has(key)) novo.delete(key); else novo.add(key);
       return novo;
     });
-  }
-
-  function marcarTodosAndaresQtd(qtdAndares) {
-    setAndaresSelecionadosQtd(new Set(Array.from({ length: qtdAndares }, (_, i) => i)));
-  }
-
-  async function confirmarQtdVariosAndares() {
-    if (!celulaSelecionada) return;
-    const info = infoReplicacao(celulaSelecionada);
-    if (!info) return;
-    if (andaresSelecionadosQtd.size === 0) { alert('Selecione ao menos um andar.'); return; }
-    const valor = Number(valorQtdVariosAndares);
-    if (isNaN(valor)) { alert('Informe uma quantidade válida.'); return; }
-    setAplicandoQtdVariosAndares(true);
-    try {
-      const res = await api.put(`/obras/servicos/${servicoAtivoId}/quantidades/aplicar-varios-andares`, {
-        celula_key_origem: celulaSelecionada,
-        andares_destino: Array.from(andaresSelecionadosQtd),
-        quantidade: valor
-      });
-      setQuantidadesMapa(prev => {
-        const novo = { ...prev };
-        (res.data.celulas || []).forEach(k => { novo[k] = valor; });
-        return novo;
-      });
-      setMostrarQtdVariosAndares(false);
-      setCelulaSelecionada(null);
-    } catch (err) {
-      alert(err.response?.data?.erro || 'Erro ao aplicar quantidade em vários andares');
-    }
-    setAplicandoQtdVariosAndares(false);
   }
 
 
@@ -1227,14 +1192,9 @@ export default function ObraDetalhe() {
 
             {temPermissao('RH', 'ADM', 'ENGENHEIRO', 'MESTRE') && (
               <div className="flex-col gap-2" style={{ marginTop: 8 }}>
-                <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirQtdCelula}>
+                <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={() => abrirQtdCelula(celulaSelecionada)}>
                   🔢 Definir quantidade neste local
                 </button>
-                {infoReplicacao(celulaSelecionada) && (
-                  <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirQtdVariosAndares}>
-                    ↕️ Aplicar quantidade em vários andares
-                  </button>
-                )}
                 {REGEX_APTO.test(celulaSelecionada) && (
                   <button className="btn-secondary btn-sm" style={{ width: '100%' }} onClick={abrirAlterarNome}>
                     ✏️ Alterar nome
@@ -1337,13 +1297,18 @@ export default function ObraDetalhe() {
               </div>
 
               {temPermissao('ENGENHEIRO', 'MESTRE', 'RH') && (
-                <button
-                  className="btn-secondary"
-                  style={{ width: '100%', marginBottom: 6 }}
-                  onClick={() => abrirMoverMes(celulaKey, marc.mes_ciclo)}
-                >
-                  📅 Mover para outro mês
-                </button>
+                <>
+                  <button className="btn-secondary" style={{ width: '100%', marginBottom: 6 }} onClick={() => abrirQtdCelula(celulaKey)}>
+                    🔢 Definir quantidade neste local
+                  </button>
+                  <button
+                    className="btn-secondary"
+                    style={{ width: '100%', marginBottom: 6 }}
+                    onClick={() => abrirMoverMes(celulaKey, marc.mes_ciclo)}
+                  >
+                    📅 Mover para outro mês
+                  </button>
+                </>
               )}
               <button className="btn-secondary" style={{ width: '100%' }} onClick={() => setCelulaHistoricaSelecionada(null)}>Fechar</button>
             </div>
@@ -1410,74 +1375,44 @@ export default function ObraDetalhe() {
         </div>
       )}
 
-      {mostrarQtdCelula && celulaSelecionada && (
-        <div className="modal-overlay" style={{ zIndex: 60 }}>
-          <div className="modal-content" style={{ width: 360 }} onClick={e => e.stopPropagation()}>
-            <h4>Definir quantidade neste local</h4>
-            <p style={{ fontSize: 12, color: '#6b7280' }}>
-              {rotulosAptos[celulaSelecionada] || celulaSelecionada}
-            </p>
-            <label>Quantidade ({servicoAtivo?.unidade || 'un'})</label>
-            <input
-              type="number"
-              step="0.01"
-              value={valorQtdCelula}
-              onChange={e => setValorQtdCelula(e.target.value)}
-              style={{ width: '100%', marginBottom: 12 }}
-              autoFocus
-            />
-            <div className="flex gap-2">
-              <button className="btn-secondary" style={{ flex: 1 }} onClick={() => setMostrarQtdCelula(false)}>
-                Cancelar
-              </button>
-              <button className="btn-primary" style={{ flex: 1 }} disabled={salvandoQtdCelula} onClick={salvarQtdCelula}>
-                {salvandoQtdCelula ? 'Salvando...' : 'Salvar quantidade'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {mostrarQtdVariosAndares && celulaSelecionada && (() => {
-        const info = infoReplicacao(celulaSelecionada);
-        if (!info) return null;
+      {celulaQtd && (() => {
+        const locais = celulasMesmaColuna(obra, servicoAtivo?.modo_medicao, rotulosAptos, celulaQtd);
         return (
-          <div className="modal-overlay">
+          <div className="modal-overlay" style={{ zIndex: 1001 }}>
             <div className="modal-content" style={{ width: 380, maxHeight: '85vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
-              <h4>Definir quantidade em vários andares</h4>
-              <p style={{ fontSize: 12, color: '#6b7280' }}>
-                Aplica a mesma quantidade a {descricaoTipoReplicacao(info.tipo)} em todos os andares
-                marcados abaixo, dentro deste mesmo bloco.
-              </p>
-
+              <h4>Definir quantidade</h4>
               <label>Quantidade ({servicoAtivo?.unidade || 'un'})</label>
               <input
-                type="number" step="0.01"
-                value={valorQtdVariosAndares}
-                onChange={e => setValorQtdVariosAndares(e.target.value)}
+                type="number" step="0.01" min="0"
+                value={valorQtdCelula}
+                onChange={e => setValorQtdCelula(e.target.value)}
                 style={{ width: '100%', marginBottom: 12 }}
+                autoFocus
               />
-              <div className="flex gap-2" style={{ marginBottom: 8, alignItems: 'center' }}>
-                <strong style={{ fontSize: 13, flex: 1 }}>Andares deste bloco:</strong>
-                <button className="btn-secondary btn-sm" onClick={() => marcarTodosAndaresQtd(info.qtdAndares)}>Marcar todos</button>
-                <button className="btn-secondary btn-sm" onClick={() => setAndaresSelecionadosQtd(new Set())}>Limpar</button>
-              </div>
-              <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid #e5e7eb', borderRadius: 6, padding: 8 }}>
-                {Array.from({ length: info.qtdAndares }, (_, i) => i).map(andar => (
-                  <label key={andar} className="flex gap-2" style={{ alignItems: 'center', fontSize: 13 }}>
-                    <input
-                      type="checkbox"
-                      checked={andaresSelecionadosQtd.has(andar)}
-                      onChange={() => alternarAndarQtd(andar)}
-                    />
-                    {andar + 1}º andar do bloco{andar === info.andarAtual ? ' (atual)' : ''}
-                  </label>
-                ))}
-              </div>
+              {locais.length > 1 && (
+                <>
+                  <div className="flex gap-2" style={{ marginBottom: 8, alignItems: 'center' }}>
+                    <strong style={{ fontSize: 13, flex: 1 }}>Locais na mesma coluna:</strong>
+                    <button className="btn-secondary btn-sm" onClick={() => setCelulasSelecionadasQtd(new Set(locais.map(item => item.key)))}>Marcar todos</button>
+                    <button className="btn-secondary btn-sm" onClick={() => setCelulasSelecionadasQtd(new Set([celulaQtd]))}>Só este local</button>
+                  </div>
+                  <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid #e5e7eb', borderRadius: 6, padding: 8 }}>
+                    {locais.map(item => (
+                      <label key={item.key} className="flex gap-2" style={{ alignItems: 'center', fontSize: 13 }}>
+                        <input type="checkbox" checked={celulasSelecionadasQtd.has(item.key)} onChange={() => alternarCelulaQtd(item.key)} />
+                        {item.label}{item.key === celulaQtd ? ' (atual)' : ''}
+                      </label>
+                    ))}
+                  </div>
+                  <p style={{ fontSize: 11, color: '#6b7280' }}>
+                    A quantidade será aplicada somente aos locais marcados. Medições não pagas existentes podem ser recalculadas.
+                  </p>
+                </>
+              )}
               <div className="flex gap-2" style={{ marginTop: 12 }}>
-                <button className="btn-secondary" style={{ flex: 1 }} onClick={() => setMostrarQtdVariosAndares(false)}>Cancelar</button>
-                <button className="btn-primary" style={{ flex: 1 }} disabled={aplicandoQtdVariosAndares} onClick={confirmarQtdVariosAndares}>
-                  {aplicandoQtdVariosAndares ? 'Aplicando...' : `Aplicar a ${andaresSelecionadosQtd.size} andar(es)`}
+                <button className="btn-secondary" style={{ flex: 1 }} disabled={salvandoQtdCelula} onClick={() => setCelulaQtd(null)}>Cancelar</button>
+                <button className="btn-primary" style={{ flex: 1 }} disabled={salvandoQtdCelula} onClick={salvarQtdCelula}>
+                  {salvandoQtdCelula ? 'Salvando...' : 'Salvar quantidade'}
                 </button>
               </div>
             </div>

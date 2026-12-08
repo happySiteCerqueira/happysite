@@ -982,12 +982,14 @@ router.put('/servicos/:servicoId/quantidades-em-lote', permitir('RH', 'ADM', 'EN
   const { celulas, quantidade } = req.body;
   if (!Array.isArray(celulas) || celulas.length === 0) return res.status(400).json({ erro: 'Lista de células é obrigatória' });
   const qtd = Number(quantidade) || 0;
-  for (const key of celulas) {
-    await db.run(`INSERT INTO obra_servico_quantidades (obra_servico_id, celula_key, quantidade, atualizado_em)
-      VALUES (?,?,?, NOW())
-      ON CONFLICT(obra_servico_id, celula_key) DO UPDATE SET quantidade = EXCLUDED.quantidade, atualizado_em = EXCLUDED.atualizado_em`,
-      req.params.servicoId, key, qtd);
-  }
+  await db.transaction(async trx => {
+    for (const key of celulas) {
+      await trx.run(`INSERT INTO obra_servico_quantidades (obra_servico_id, celula_key, quantidade, atualizado_em)
+        VALUES (?,?,?, NOW())
+        ON CONFLICT(obra_servico_id, celula_key) DO UPDATE SET quantidade = EXCLUDED.quantidade, atualizado_em = EXCLUDED.atualizado_em`,
+        req.params.servicoId, key, qtd);
+    }
+  });
   await registrar(req.usuario.id, 'SALVAR_QUANTIDADE_LOTE', 'obra_servico_quantidades', req.params.servicoId, { celulas, quantidade: qtd });
   recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true, atualizados: celulas.length });
