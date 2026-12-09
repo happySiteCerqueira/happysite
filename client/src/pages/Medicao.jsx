@@ -207,15 +207,20 @@ function MedicaoMensal() {
             {carregando ? 'Gerando...' : 'Gerar Planilha'}
           </button>
           <BotaoExportar linhas={linhasFiltradas} mes={mes} />
-          <div className="flex-col gap-2" style={{ alignSelf: 'end' }}
-            title="Produção + diárias + holerite + pagamentos antecipados das pessoas exibidas, sem saldo do mês anterior">
+          <div className="flex-col gap-2" style={{ alignSelf: 'end', fontSize: 12, whiteSpace: 'nowrap' }}
+            title="Para cada pessoa exibida, soma o maior valor entre produção + diárias e holerite">
             <label>Total geral</label>
             <strong>R$ {formatarValorBR(totais.geral)}</strong>
           </div>
-          <div className="flex-col gap-2" style={{ alignSelf: 'end' }}
+          <div className="flex-col gap-2" style={{ alignSelf: 'end', fontSize: 12, whiteSpace: 'nowrap' }}
             title="Soma dos valores líquidos positivos exibidos, inclusive medições pagas">
-            <label>Total a receber</label>
-            <strong>R$ {formatarValorBR(totais.aReceber)}</strong>
+            <label>Acerto</label>
+            <strong>R$ {formatarValorBR(totais.acerto)}</strong>
+          </div>
+          <div className="flex-col gap-2" style={{ alignSelf: 'end', fontSize: 12, whiteSpace: 'nowrap' }}
+            title="Soma dos valores líquidos positivos exibidos que ainda não foram pagos">
+            <label>A pagar</label>
+            <strong>R$ {formatarValorBR(totais.aPagar)}</strong>
           </div>
         </div>
       </div>
