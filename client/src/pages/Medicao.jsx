@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import api from '../api/api';
 import { exportarMedicaoExcel, exportarMedicaoPdf, exportarMedicaoDetalhadoExcel, exportarMedicaoDetalhadoPdf } from '../utils/medicaoExport';
+import { calcularTotaisMedicao } from '../utils/medicaoTotais';
 import { useApuracao } from '../context/ApuracaoContext';
 import { useAuth } from '../context/AuthContext';
 import Relatorios from './Relatorios';
@@ -169,6 +170,7 @@ function MedicaoMensal() {
   const linhasFiltradas = filtroFuncao
     ? linhas.filter(item => chaveFuncao(item.funcao) === chaveFuncao(filtroFuncao))
     : linhas;
+  const totais = calcularTotaisMedicao(linhasFiltradas);
 
   return (
     <div>
@@ -205,6 +207,16 @@ function MedicaoMensal() {
             {carregando ? 'Gerando...' : 'Gerar Planilha'}
           </button>
           <BotaoExportar linhas={linhasFiltradas} mes={mes} />
+          <div className="flex-col gap-2" style={{ alignSelf: 'end' }}
+            title="Produção + diárias + holerite + pagamentos antecipados das pessoas exibidas, sem saldo do mês anterior">
+            <label>Total geral</label>
+            <strong>R$ {formatarValorBR(totais.geral)}</strong>
+          </div>
+          <div className="flex-col gap-2" style={{ alignSelf: 'end' }}
+            title="Soma dos valores líquidos positivos exibidos, inclusive medições pagas">
+            <label>Total a receber</label>
+            <strong>R$ {formatarValorBR(totais.aReceber)}</strong>
+          </div>
         </div>
       </div>
 
