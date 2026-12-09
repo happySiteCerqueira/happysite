@@ -145,12 +145,6 @@ function MedicaoMensal() {
     }
   }
 
-  // OBS: o botão "Atualizar tudo" foi removido. O recálculo agora é AUTOMÁTICO: sempre que
-  // alguém altera o valor unitário de um serviço, um preço específico de colaborador, a
-  // quantidade de uma célula ou o valor da diária, o servidor já revaloriza os lançamentos
-  // existentes daquele serviço/pessoa (ver server/utils/recalculoAutomatico.js). Meses com
-  // medição já PAGA continuam preservados.
-
   // Lista de funções distintas presentes nas linhas atuais (para o dropdown de filtro), e o
   // filtro em si aplicado apenas na exibição/exportação — "linhas" original continua intacta
   // para as demais operações (confirmar, pagar).

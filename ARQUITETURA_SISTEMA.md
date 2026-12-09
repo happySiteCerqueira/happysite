@@ -348,7 +348,6 @@ HappySite/
 │   └── utils/
 │       ├── auth.js                JWT: gerarToken, autenticar, permitir
 │       ├── permissaoModulo.js     Permissão por módulo (consulta o banco)
-│       ├── recalculoAutomatico.js ★ Recálculo de valores lançados
 │       ├── lembretes.js         ★ Agendador de notificações
 │       ├── push.js                Envio Web Push
 │       ├── aso.js                 Regras de vencimento do ASO
@@ -951,33 +950,18 @@ function calcularTotalPessoa(id) {
 > Há ainda um aviso visual (borda laranja + botão ↻) quando um total fixado diverge de
 > `qtd × unit`.
 
-**Rateio** — numa execução compartilhada, o total da célula é dividido igualmente:
-
-```js
-const valorTotal = qtdAtual * (servico.valor_unitario || 0);
-const valorPorMembro = valorTotal / linhas.length;
-const qtdPorMembro = qtdAtual / linhas.length;
-```
+**Rateio** — na marcação compartilhada, a divisão é igual por padrão, mas pode ser ajustada
+por pessoa. Quantidades e valores já lançados são preservados.
 
 **Consolidação mensal** (`/api/medicoes/gerar`): agrupa por colaborador todas as células do mês,
 soma, e inclui também quem só teve diária ou pagamento antecipado. Com filtro de obra ativo,
 diárias e antecipados só entram se a pessoa também tiver lançamento naquelas obras.
 
-### 10.3 Recálculo automático
+### 10.3 Preservação dos lançamentos
 
-`server/utils/recalculoAutomatico.js`. Substituiu os antigos botões "Atualizar tudo" e
-"Recalcular valores", que dependiam de alguém lembrar de clicar.
-
-**Dispara quando:** muda o preço unitário do serviço, o preço específico de um colaborador, a
-quantidade de uma célula ou o valor da diária de alguém.
-
-**Duas regras invioláveis:**
-1. **Meses `PAGO` nunca são alterados** — basta um envolvido ter recebido para a célula inteira
-   ficar protegida.
-2. **Execução compartilhada rateia** quantidade e valor entre os executores.
-
-Roda em segundo plano (`recalcularServicoEmSegundoPlano`): não atrasa a resposta ao usuário e
-qualquer falha vai apenas para o log, sem derrubar a operação principal.
+Alterar preços, quantidades cadastradas ou o valor padrão da diária não modifica medições ou
+diárias já lançadas. Para corrigir um lançamento existente, edite-o explicitamente. Os endpoints
+antigos "Atualizar tudo" e "Recalcular valores" estão desativados, inclusive para versões antigas.
 
 ### 10.4 Diárias, antecipados e desligamento
 
@@ -1086,7 +1070,7 @@ revogada) são removidas do banco.
 ### Idioma do código
 
 **Tudo em português:** nomes de variáveis, funções, tabelas, colunas e comentários.
-`calcularTotalPessoa`, `obra_servico_celulas`, `recalcularServicoEmSegundoPlano`. Mantenha o
+`calcularTotalPessoa`, `obra_servico_celulas`, `registrarSnapshot`. Mantenha o
 padrão — misturar inglês deixa o código inconsistente.
 
 ### Comentários explicam o *porquê*
@@ -1223,7 +1207,7 @@ Esboço de implementação:
 1. Leia este documento inteiro.
 2. Leia `server/db/database.js` — o esquema explica o domínio melhor que qualquer texto.
 3. Leia `client/src/utils/celulasPredio.js` — entender as células é entender o sistema.
-4. Leia `server/utils/recalculoAutomatico.js` — concentra as regras financeiras.
+4. Leia `server/routes/medicoes.js` — consolida as medições.
 5. Só então abra as telas.
 
 E, acima de tudo: **confirme o deploy de verdade antes de dar qualquer tarefa por concluída.**

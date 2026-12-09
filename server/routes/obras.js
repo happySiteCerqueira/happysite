@@ -3,7 +3,6 @@ const db = require('../db/database');
 const XLSX = require('xlsx');
 const { autenticar, permitir } = require('../utils/auth');
 const { registrar, registrarSnapshot } = require('../utils/auditoria');
-const { recalcularServicoEmSegundoPlano } = require('../utils/recalculoAutomatico');
 
 const router = express.Router();
 
@@ -174,8 +173,7 @@ router.post('/', permitir('RH'), async (req, res) => {
   const obraId = info.lastInsertRowid;
 
   // Serviço "ADM" em TODA obra nova: não se mede onde foi executado, apenas quem recebeu e
-  // quanto. ordem = -1 deixa-o como primeira aba; valor_manual = TRUE impede que o recálculo
-  // automático zere os valores digitados (ver utils/recalculoAutomatico.js).
+  // quanto. ordem = -1 deixa-o como primeira aba; valor_manual identifica lançamentos digitados.
   await db.run(
     `INSERT INTO obra_servicos (obra_id, nome, modo_medicao, valor_unitario, unidade, ordem, valor_manual)
      VALUES (?, 'ADM', 'apartamento', 0, 'un', -1, TRUE)`,
@@ -343,13 +341,6 @@ router.put('/servicos/:servicoId', permitir('RH', 'ADM', 'ENGENHEIRO', 'MESTRE')
     id
   );
   await registrar(req.usuario.id, 'EDITAR', 'obra_servicos', id, b);
-
-  // Se o valor unitário mudou, as marcações já lançadas ficaram com o preço antigo gravado.
-  // Recalcula automaticamente (em segundo plano) em vez de depender de alguém clicar em
-  // "Atualizar tudo". Meses já pagos são preservados pela própria função.
-  if (b.valor_unitario !== undefined && Number(b.valor_unitario) !== Number(atual.valor_unitario)) {
-    recalcularServicoEmSegundoPlano(id);
-  }
 
   res.json({ ok: true });
 });
@@ -632,19 +623,16 @@ router.post('/:id/precos/importar', permitir('RH', 'ADM', 'FINANCEIRO'), async (
 
   let atualizados = 0;
   const erros = [];
-  const servicosAlterados = []; // ids cujos preços mudaram, para revalorizar as marcações
 
   for (const l of linhas) {
     const id = l['ID (não alterar)'];
     const valor = Number(l['Valor Unitário (R$)']);
     if (!id || isNaN(valor)) { erros.push(l); continue; }
     const info = await db.run('UPDATE obra_servicos SET valor_unitario = ? WHERE id = ? AND obra_id = ?', valor, id, req.params.id);
-    if (info.changes > 0) { atualizados++; servicosAlterados.push(id); }
+    if (info.changes > 0) atualizados++;
   }
 
   await registrar(req.usuario.id, 'IMPORTAR_PRECOS', 'obras', req.params.id, { atualizados });
-  // Revaloriza as marcações já lançadas de cada serviço cujo preço mudou.
-  servicosAlterados.forEach(id => recalcularServicoEmSegundoPlano(id));
   res.json({ ok: true, atualizados, erros: erros.length });
 });
 
@@ -685,78 +673,9 @@ router.get('/servicos/:servicoId/celulas', async (req, res) => {
   res.json(await db.all(sql, ...params));
 });
 
-// Recalcula o valor de TODAS as marcações já lançadas neste serviço (todos os meses), usando
-// sempre os dados MAIS ATUAIS: a quantidade cadastrada agora na tela "Quantidades" para cada
-// célula (não a quantidade que ficou gravada na hora da marcação original) e o valor unitário
-// atual do serviço (considerando preço específico do colaborador, se houver). Corrige o caso em
-// que a quantidade foi alterada DEPOIS de já ter marcações lançadas com o valor antigo.
-router.post('/servicos/:servicoId/recalcular-valores', permitir('ENGENHEIRO', 'MESTRE', 'ADM', 'RH'), async (req, res) => {
-  const servico = await db.get('SELECT * FROM obra_servicos WHERE id = ?', req.params.servicoId);
-  if (!servico) return res.status(404).json({ erro: 'Serviço não encontrado' });
-
-  const celulas = await db.all('SELECT * FROM obra_servico_celulas WHERE obra_servico_id = ?', req.params.servicoId);
-  const quantidadesCadastradas = await db.all('SELECT * FROM obra_servico_quantidades WHERE obra_servico_id = ?', req.params.servicoId);
-  const qtdPorCelula = {};
-  quantidadesCadastradas.forEach(q => { qtdPorCelula[q.celula_key] = q.quantidade; });
-
-  const precosEspecificos = await db.all('SELECT * FROM colaborador_precos WHERE obra_servico_id = ?', req.params.servicoId);
-  const precoPorColaborador = {};
-  precosEspecificos.forEach(p => { precoPorColaborador[p.colaborador_id] = p.valor_unitario; });
-
-  // Agrupa por (celula_key, mes_ciclo) para tratar corretamente marcações em grupo, que gravam
-  // uma linha por membro mas precisam manter o valor TOTAL dividido igualmente entre eles.
-  const grupos = {};
-  celulas.forEach(c => {
-    const chave = `${c.celula_key}|${c.mes_ciclo}`;
-    if (!grupos[chave]) grupos[chave] = [];
-    grupos[chave].push(c);
-  });
-
-  let atualizadas = 0;
-  await db.transaction(async (trx) => {
-    for (const chave of Object.keys(grupos)) {
-      const linhas = grupos[chave];
-      const [celulaKey] = chave.split('|');
-      // Quantidade atual cadastrada para esta célula; se nunca foi definida, mantém a que já
-      // estava gravada na própria marcação (fallback, evita zerar por engano).
-      const qtdAtual = qtdPorCelula[celulaKey] !== undefined ? qtdPorCelula[celulaKey] : linhas[0].quantidade;
-
-      // Quando a célula tem MAIS DE UMA pessoa, o serviço foi executado em conjunto: a
-      // quantidade e o valor pertencem à célula como um todo e precisam ser RATEADOS.
-      // Isso vale tanto para grupo cadastrado (grupo_id preenchido) quanto para equipe avulsa
-      // (grupo_id NULL, marcada pela opção "várias pessoas").
-      //
-      // ATENÇÃO: sem essa checagem por linhas.length, a equipe avulsa caía no bloco individual e
-      // cada pessoa recebia a quantidade TOTAL da célula (ex: 386 m² x R$ 17 = R$ 6.562,00 para
-      // cada um dos 3, em vez de 128,67 m² e R$ 2.187,33 para cada).
-      const execucaoCompartilhada = !!linhas[0].grupo_id || linhas.length > 1;
-
-      if (execucaoCompartilhada) {
-        const valorTotal = qtdAtual * (servico.valor_unitario || 0);
-        const valorPorMembro = valorTotal / linhas.length;
-        const qtdPorMembro = qtdAtual / linhas.length;
-        for (const linha of linhas) {
-          await trx.run('UPDATE obra_servico_celulas SET quantidade = ?, valor = ? WHERE id = ?',
-            qtdPorMembro, valorPorMembro, linha.id);
-          atualizadas++;
-        }
-      } else {
-        // Marcação individual (uma única pessoa na célula): respeita preço específico dela.
-        for (const linha of linhas) {
-          const valorUnitario = precoPorColaborador[linha.colaborador_id] !== undefined
-            ? precoPorColaborador[linha.colaborador_id]
-            : (servico.valor_unitario || 0);
-          const valor = qtdAtual * valorUnitario;
-          await trx.run('UPDATE obra_servico_celulas SET quantidade = ?, valor = ? WHERE id = ?',
-            qtdAtual, valor, linha.id);
-          atualizadas++;
-        }
-      }
-    }
-  });
-
-  await registrar(req.usuario.id, 'RECALCULAR_VALORES', 'obra_servicos', req.params.servicoId, { atualizadas });
-  res.json({ ok: true, atualizadas });
+// O antigo recálculo manual sobrescrevia divisões personalizadas e medições pagas.
+router.post('/servicos/:servicoId/recalcular-valores', permitir('ENGENHEIRO', 'MESTRE', 'ADM', 'RH'), (req, res) => {
+  res.status(410).json({ erro: 'Recalcular valores foi desativado. Atualize o aplicativo para continuar.' });
 });
 
 router.post('/servicos/:servicoId/celulas', permitir('ENGENHEIRO', 'MESTRE', 'ADM', 'RH'), async (req, res) => {
@@ -972,8 +891,6 @@ router.put('/servicos/:servicoId/quantidades', permitir('RH', 'ADM', 'ENGENHEIRO
     ON CONFLICT(obra_servico_id, celula_key) DO UPDATE SET quantidade = EXCLUDED.quantidade, atualizado_em = EXCLUDED.atualizado_em`,
     req.params.servicoId, celula_key, qtd);
   await registrar(req.usuario.id, 'SALVAR_QUANTIDADE', 'obra_servico_quantidades', req.params.servicoId, { celula_key, quantidade: qtd });
-  // Quantidade mudou: marcações já lançadas nesta célula precisam ser revalorizadas.
-  recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true });
 });
 
@@ -991,7 +908,6 @@ router.put('/servicos/:servicoId/quantidades-em-lote', permitir('RH', 'ADM', 'EN
     }
   });
   await registrar(req.usuario.id, 'SALVAR_QUANTIDADE_LOTE', 'obra_servico_quantidades', req.params.servicoId, { celulas, quantidade: qtd });
-  recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true, atualizados: celulas.length });
 });
 
@@ -1062,7 +978,6 @@ router.put('/servicos/:servicoId/quantidades/replicar', permitir('RH', 'ADM', 'E
 
   await registrar(req.usuario.id, 'REPLICAR_QUANTIDADE', 'obra_servico_quantidades', req.params.servicoId,
     { celula_key_origem, andar_destino: andarDestino, quantidade, celulas: celulasAtualizadas });
-  recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true, quantidade, atualizados: celulasAtualizadas.length, celulas: celulasAtualizadas });
 });
 
@@ -1123,7 +1038,6 @@ router.post('/servicos/:servicoId/quantidades/importar', permitir('RH', 'ADM', '
   }
 
   await registrar(req.usuario.id, 'IMPORTAR_QUANTIDADES', 'obra_servico_quantidades', req.params.servicoId, { atualizados });
-  recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true, atualizados, erros: erros.length });
 });
 
@@ -1440,7 +1354,6 @@ router.put('/servicos/:servicoId/quantidades/aplicar-varios-andares', permitir('
 
   await registrar(req.usuario.id, 'APLICAR_QUANTIDADE_VARIOS_ANDARES', 'obra_servico_quantidades', req.params.servicoId,
     { celula_key_origem, andares_destino, quantidade: qtd, celulas: celulasAtualizadas });
-  recalcularServicoEmSegundoPlano(req.params.servicoId);
   res.json({ ok: true, quantidade: qtd, atualizados: celulasAtualizadas.length, celulas: celulasAtualizadas });
 });
 

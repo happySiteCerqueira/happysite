@@ -512,11 +512,6 @@ export default function ObraDetalhe() {
     carregarObra();
   }
 
-  // OBS: o botão "Recalcular valores já lançados" foi removido — o recálculo passou a ser
-  // automático no servidor sempre que o valor unitário, o preço específico de um colaborador
-  // ou a quantidade de uma célula muda (ver server/utils/recalculoAutomatico.js).
-
-
   async function removerServico(servicoId, nome) {
     if (!confirm(`Remover a aba de serviço "${nome}" desta obra? Isso apagará todas as marcações feitas nela.`)) return;
     try {
@@ -1405,7 +1400,7 @@ export default function ObraDetalhe() {
                     ))}
                   </div>
                   <p style={{ fontSize: 11, color: '#6b7280' }}>
-                    A quantidade será aplicada somente aos locais marcados. Medições não pagas existentes podem ser recalculadas.
+                    A quantidade será aplicada somente aos locais marcados. As medições já lançadas serão mantidas.
                   </p>
                 </>
               )}

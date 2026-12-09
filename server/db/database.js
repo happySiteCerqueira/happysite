@@ -1092,10 +1092,8 @@ async function migrate() {
   // Serviços normais calculam o valor sozinhos: quantidade da célula x valor unitário. O ADM é
   // diferente — não se mede onde foi executado, apenas se lança a pessoa e quanto ela recebeu.
   //
-  // ⚠️ Esta marca é o que PROTEGE esses valores: o recálculo automático
-  // (utils/recalculoAutomatico.js) reescreve valor = quantidade x valor_unitario em todas as
-  // marcações do serviço. Como o ADM não tem valor unitário, sem esta marca todo valor digitado
-  // à mão seria zerado no próximo recálculo (que dispara ao editar preços, serviços ou diárias).
+  // A marca identifica serviços cujos lançamentos têm valor digitado, em vez de serem medidos
+  // pela quantidade e preço do serviço.
   if (!(await colunaExiste('obra_servicos', 'valor_manual'))) {
     await pool.query('ALTER TABLE obra_servicos ADD COLUMN valor_manual BOOLEAN NOT NULL DEFAULT FALSE');
     console.log('[migracao] Coluna "valor_manual" adicionada em obra_servicos.');

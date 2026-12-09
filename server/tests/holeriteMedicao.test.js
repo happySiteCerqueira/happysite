@@ -64,6 +64,19 @@ app.use(express.json());
 app.use('/pagamentos', require('../routes/pagamentos-antecipados'));
 app.use('/medicoes', require('../routes/medicoes'));
 
+test('versões antigas não conseguem acionar o recálculo geral', async () => {
+  const server = await new Promise(resolve => {
+    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+  });
+  try {
+    const resposta = await fetch(`http://127.0.0.1:${server.address().port}/medicoes/atualizar-tudo`, { method: 'POST' });
+    assert.equal(resposta.status, 410);
+    assert.match((await resposta.json()).erro, /desativado/);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
+
 test('colunas editáveis refletem na planilha e no desconto da medição e respeitam bloqueio', async () => {
   const server = await new Promise(resolve => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));

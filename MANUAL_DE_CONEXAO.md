@@ -231,10 +231,10 @@ recusa subir** (falha o deploy de propósito, mantendo a versão boa no ar).
 Em `pagamentos_antecipados`, a coluna chamada `fgts` é exibida como **INSS** em todo o sistema.
 É herança histórica; não renomeie (quebraria backups e exportações).
 
-### 5.4 Recálculo automático pode zerar valores
-`utils/recalculoAutomatico.js` e um bloco em `routes/medicoes.js` reescrevem
-`valor = quantidade × valor_unitario` em todas as marcações. Serviços de **valor digitado à mão**
-(ex: ADM) têm `valor_manual = TRUE` e ficam de fora — sem isso, zerariam.
+### 5.4 Preservar valores já lançados
+Alterações de preço, quantidade cadastrada ou valor padrão de diária não devem reescrever
+marcações e diárias anteriores. Os antigos recálculos gerais foram desativados porque apagavam
+divisões manuais entre pessoas. Para corrigir uma medição, edite seu lançamento explicitamente.
 
 ### 5.5 Valores negativos são válidos
 Vale Extra / Vale Ex RH podem ser negativos (saldo a favor da pessoa). Filtros usam `<> 0`, não
